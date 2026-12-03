@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using System.Security.Claims;
 using Fisio_Solutions_API.Data;
 using Fisio_Solutions_API.DTOs;
 using Fisio_Solutions_API.Models;
+using Fisio_Solutions_API.Services;
 
 namespace Fisio_Solutions_API.Controllers
 {
@@ -11,10 +13,12 @@ namespace Fisio_Solutions_API.Controllers
     public class DicasErgonomiaController : ControllerBase
     {
         private readonly AppDbContext _context;
+        private readonly IAiService _aiService;
 
-        public DicasErgonomiaController(AppDbContext context)
+        public DicasErgonomiaController(AppDbContext context, IAiService aiService)
         {
             _context = context;
+            _aiService = aiService;
         }
 
         /// <summary>
@@ -105,6 +109,68 @@ namespace Fisio_Solutions_API.Controllers
         }
 
         /// <summary>
+        /// Gera e cadastra automaticamente uma nova dica de ergonomia personalizada via IA
+        /// com base na profissão do usuário (aberto para qualquer usuário do app para chamada a cada 24h).
+        /// POST /api/dicas-ergonomia/gerar-ia
+        /// </summary>
+        [HttpPost("gerar-ia")]
+        public async Task<IActionResult> GerarDicaPersonalizadaIa([FromBody] GerarDicaIaRequestDto? request)
+        {
+            var profissao = request?.Profissao?.Trim();
+            var userId = request?.UsuarioId ?? GetUserIdFromClaims();
+
+            if (string.IsNullOrWhiteSpace(profissao) && userId.HasValue)
+            {
+                var user = await _context.Users.FindAsync(userId.Value);
+                if (user != null && !string.IsNullOrWhiteSpace(user.Profession))
+                {
+                    profissao = user.Profession.Trim();
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(profissao))
+            {
+                var firstUser = await _context.Users.FirstOrDefaultAsync();
+                profissao = !string.IsNullOrWhiteSpace(firstUser?.Profession)
+                    ? firstUser.Profession.Trim()
+                    : "Profissional de Escritório";
+            }
+
+            var titulosExistentes = await _context.DicasErgonomia
+                .Where(d => d.Ativo)
+                .Select(d => d.Titulo)
+                .ToListAsync();
+
+            var dicaGerada = await _aiService.GerarDicaErgonomiaPorProfissaoAsync(profissao, titulosExistentes);
+
+            var novaDica = new DicaErgonomia
+            {
+                Titulo = dicaGerada.Titulo.Trim(),
+                Conteudo = dicaGerada.Conteudo.Trim(),
+                ImagemIlustracaoUrl = string.IsNullOrWhiteSpace(dicaGerada.ImagemIlustracaoUrl)
+                    ? "ergonomics_banner"
+                    : dicaGerada.ImagemIlustracaoUrl.Trim(),
+                Ativo = true,
+                CreatedAt = DateTime.UtcNow
+            };
+
+            _context.DicasErgonomia.Add(novaDica);
+            await _context.SaveChangesAsync();
+
+            var dto = new DicaErgonomiaDto
+            {
+                Id = novaDica.Id,
+                Titulo = novaDica.Titulo,
+                Conteudo = novaDica.Conteudo,
+                ImagemIlustracaoUrl = novaDica.ImagemIlustracaoUrl,
+                Ativo = novaDica.Ativo,
+                CreatedAt = novaDica.CreatedAt
+            };
+
+            return CreatedAtAction(nameof(GetById), new { dicaErgonomiaId = novaDica.Id }, dto);
+        }
+
+        /// <summary>
         /// Atualiza os dados de uma dica de ergonomia existente.
         /// PUT /api/dicas-ergonomia/{dicaErgonomiaId}
         /// </summary>
@@ -162,6 +228,14 @@ namespace Fisio_Solutions_API.Controllers
             await _context.SaveChangesAsync();
 
             return Ok(new { message = "Dica de ergonomia removida com sucesso.", id = dicaErgonomiaId });
+        }
+
+        private int? GetUserIdFromClaims()
+        {
+            var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                     ?? User.FindFirst("sub")?.Value;
+
+            return int.TryParse(claim, out var id) ? id : null;
         }
     }
 }

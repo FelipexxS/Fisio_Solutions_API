@@ -29,6 +29,11 @@ namespace Fisio_Solutions_API.DTOs
         public int OrdemPosicao { get; set; }
     }
 
+    public class ExercicioRecomendadoDto : ExercicioDto
+    {
+        public string MotivoRecomendacao { get; set; } = string.Empty;
+    }
+
     public class ListaUsuarioDto
     {
         public int Id { get; set; }

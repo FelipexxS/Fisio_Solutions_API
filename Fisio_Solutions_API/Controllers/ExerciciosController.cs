@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
+using Fisio_Solutions_API.DTOs;
 using Fisio_Solutions_API.Services;
 
 namespace Fisio_Solutions_API.Controllers
@@ -9,10 +10,12 @@ namespace Fisio_Solutions_API.Controllers
     public class ExerciciosController : ControllerBase
     {
         private readonly IExercicioService _exercicioService;
+        private readonly IAiService _aiService;
 
-        public ExerciciosController(IExercicioService exercicioService)
+        public ExerciciosController(IExercicioService exercicioService, IAiService aiService)
         {
             _exercicioService = exercicioService;
+            _aiService = aiService;
         }
 
         /// <summary>
@@ -27,6 +30,54 @@ namespace Fisio_Solutions_API.Controllers
             var dtos = await _exercicioService.GetAllAsync(regiaoCorpo, userId);
 
             return Ok(dtos);
+        }
+
+        /// <summary>
+        /// Busca semântica / Recomendação de exercícios por linguagem natural via IA.
+        /// Exemplo: GET /api/exercicios/recomendar?queixa=estou com formigamento ao digitar&usuarioId=1
+        /// Aproveita a cadeia de Decorators (Cache + IsSaved do usuário).
+        /// </summary>
+        [HttpGet("recomendar")]
+        public async Task<IActionResult> RecomendarPorQueixa([FromQuery] string? queixa, [FromQuery] int? usuarioId)
+        {
+            if (string.IsNullOrWhiteSpace(queixa))
+            {
+                return BadRequest(new { message = "Informe o parâmetro 'queixa' para receber recomendações de exercícios." });
+            }
+
+            var userId = usuarioId ?? GetUserIdFromClaims();
+
+            // Obtém o catálogo passando pelos Decorators (Cache + indicador IsSaved para o usuário)
+            var catalogoCompleto = await _exercicioService.GetAllAsync(null, userId);
+
+            var recomendacoesIa = await _aiService.RecomendarExerciciosPorQueixaAsync(queixa.Trim(), catalogoCompleto);
+
+            var mapaCatalogo = catalogoCompleto.ToDictionary(e => e.Id);
+            var resultado = new List<ExercicioRecomendadoDto>();
+
+            foreach (var rec in recomendacoesIa)
+            {
+                if (mapaCatalogo.TryGetValue(rec.ExercicioId, out var exercicio))
+                {
+                    resultado.Add(new ExercicioRecomendadoDto
+                    {
+                        Id = exercicio.Id,
+                        Titulo = exercicio.Titulo,
+                        RegiaoCorpo = exercicio.RegiaoCorpo,
+                        Objetivo = exercicio.Objetivo,
+                        DescricaoPassoAPasso = exercicio.DescricaoPassoAPasso,
+                        ImagemIlustracaoUrl = exercicio.ImagemIlustracaoUrl,
+                        RepeticaoSugerida = exercicio.RepeticaoSugerida,
+                        DuracaoSegundos = exercicio.DuracaoSegundos,
+                        Ativo = exercicio.Ativo,
+                        IsSaved = exercicio.IsSaved,
+                        OrdemPosicao = exercicio.OrdemPosicao,
+                        MotivoRecomendacao = rec.MotivoRecomendacao
+                    });
+                }
+            }
+
+            return Ok(resultado);
         }
 
         /// <summary>

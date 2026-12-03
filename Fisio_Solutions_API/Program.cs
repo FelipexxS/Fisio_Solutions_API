@@ -21,6 +21,7 @@ builder.Services.AddMemoryCache();
 builder.Services.AddScoped<IPasswordHasher, PasswordHasher>();
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<IListaExerciciosCaretaker, ListaExerciciosCaretaker>();
+builder.Services.AddHttpClient<IAiService, GeminiAiService>();
 
 // Add ExercicioService with GoF Decorator Chain (ExercicioService -> CachedExercicioServiceDecorator -> UserSavedExercicioDecorator)
 builder.Services.AddScoped<ExercicioService>();

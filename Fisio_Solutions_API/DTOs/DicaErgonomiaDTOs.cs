@@ -38,5 +38,11 @@ namespace Fisio_Solutions_API.DTOs
         public bool Ativo { get; set; }
         public DateTime CreatedAt { get; set; }
     }
+
+    public class GerarDicaIaRequestDto
+    {
+        public int? UsuarioId { get; set; }
+        public string? Profissao { get; set; }
+    }
 }
 

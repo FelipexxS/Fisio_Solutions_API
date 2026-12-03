@@ -289,6 +289,58 @@
         }
       }
     },
+    "/api/dicas-ergonomia/gerar-ia": {
+      "post": {
+        "tags": [
+          "DicasErgonomia"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/GerarDicaIaRequestDto"
+                  }
+                ]
+              }
+            },
+            "text/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/GerarDicaIaRequestDto"
+                  }
+                ]
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/GerarDicaIaRequestDto"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/Exercicios": {
       "get": {
         "tags": [
@@ -297,6 +349,39 @@
         "parameters": [
           {
             "name": "regiaoCorpo",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "usuarioId",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/Exercicios/recomendar": {
+      "get": {
+        "tags": [
+          "Exercicios"
+        ],
+        "parameters": [
+          {
+            "name": "queixa",
             "in": "query",
             "schema": {
               "type": "string"
@@ -494,6 +579,32 @@
           }
         }
       }
+    },
+    "/api/Listas/undo": {
+      "post": {
+        "tags": [
+          "Listas"
+        ],
+        "parameters": [
+          {
+            "name": "usuarioId",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -592,6 +703,26 @@
         "properties": {
           "email": {
             "type": "string"
+          }
+        }
+      },
+      "GerarDicaIaRequestDto": {
+        "type": "object",
+        "properties": {
+          "usuarioId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "profissao": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

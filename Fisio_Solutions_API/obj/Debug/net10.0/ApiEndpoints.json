@@ -153,6 +153,22 @@
     "ReturnTypes": []
   },
   {
+    "ContainingType": "Fisio_Solutions_API.Controllers.DicasErgonomiaController",
+    "Method": "GerarDicaPersonalizadaIa",
+    "RelativePath": "api/dicas-ergonomia/gerar-ia",
+    "HttpMethod": "POST",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "request",
+        "Type": "Fisio_Solutions_API.DTOs.GerarDicaIaRequestDto",
+        "IsRequired": false
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
     "ContainingType": "Fisio_Solutions_API.Controllers.ExerciciosController",
     "Method": "GetAll",
     "RelativePath": "api/Exercicios",
@@ -185,6 +201,27 @@
         "Name": "id",
         "Type": "System.Int32",
         "IsRequired": true
+      },
+      {
+        "Name": "usuarioId",
+        "Type": "System.Nullable\u00601[[System.Int32, System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]",
+        "IsRequired": false
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "Fisio_Solutions_API.Controllers.ExerciciosController",
+    "Method": "RecomendarPorQueixa",
+    "RelativePath": "api/Exercicios/recomendar",
+    "HttpMethod": "GET",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "queixa",
+        "Type": "System.String",
+        "IsRequired": false
       },
       {
         "Name": "usuarioId",
@@ -260,6 +297,22 @@
         "Type": "System.Int32",
         "IsRequired": true
       },
+      {
+        "Name": "usuarioId",
+        "Type": "System.Nullable\u00601[[System.Int32, System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]",
+        "IsRequired": false
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "Fisio_Solutions_API.Controllers.ListasController",
+    "Method": "DesfazerUltimaAlteracao",
+    "RelativePath": "api/Listas/undo",
+    "HttpMethod": "POST",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
       {
         "Name": "usuarioId",
         "Type": "System.Nullable\u00601[[System.Int32, System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]",
