@@ -8,6 +8,7 @@ namespace Fisio_Solutions_API.Models
         public string Objetivo { get; set; } = string.Empty; // "alongamento", "força"
         public string DescricaoPassoAPasso { get; set; } = string.Empty;
         public string ImagemIlustracaoUrl { get; set; } = string.Empty;
+        public string? VideoUrl { get; set; }
         public string RepeticaoSugerida { get; set; } = string.Empty;
         public int DuracaoSegundos { get; set; } = 30;
         public bool Ativo { get; set; } = true;

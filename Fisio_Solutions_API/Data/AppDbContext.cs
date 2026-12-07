@@ -38,6 +38,7 @@ namespace Fisio_Solutions_API.Data
                 entity.Property(e => e.Titulo).IsRequired().HasMaxLength(200);
                 entity.Property(e => e.RegiaoCorpo).IsRequired().HasMaxLength(50);
                 entity.Property(e => e.Objetivo).HasMaxLength(50);
+                entity.Property(e => e.VideoUrl).HasMaxLength(500);
             });
 
             modelBuilder.Entity<ListaExercicios>(entity =>

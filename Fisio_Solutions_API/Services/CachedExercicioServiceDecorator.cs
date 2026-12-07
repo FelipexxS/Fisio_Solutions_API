@@ -59,6 +59,7 @@ namespace Fisio_Solutions_API.Services
                 Objetivo = source.Objetivo,
                 DescricaoPassoAPasso = source.DescricaoPassoAPasso,
                 ImagemIlustracaoUrl = source.ImagemIlustracaoUrl,
+                VideoUrl = source.VideoUrl,
                 RepeticaoSugerida = source.RepeticaoSugerida,
                 DuracaoSegundos = source.DuracaoSegundos,
                 Ativo = source.Ativo,

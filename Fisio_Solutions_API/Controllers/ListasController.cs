@@ -169,6 +169,7 @@ namespace Fisio_Solutions_API.Controllers
                     Objetivo = i.Exercicio.Objetivo,
                     DescricaoPassoAPasso = i.Exercicio.DescricaoPassoAPasso,
                     ImagemIlustracaoUrl = i.Exercicio.ImagemIlustracaoUrl,
+                    VideoUrl = i.Exercicio.VideoUrl,
                     RepeticaoSugerida = i.Exercicio.RepeticaoSugerida,
                     DuracaoSegundos = i.Exercicio.DuracaoSegundos,
                     Ativo = i.Exercicio.Ativo,

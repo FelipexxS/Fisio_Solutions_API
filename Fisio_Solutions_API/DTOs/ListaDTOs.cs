@@ -22,6 +22,7 @@ namespace Fisio_Solutions_API.DTOs
         public string Objetivo { get; set; } = string.Empty;
         public string DescricaoPassoAPasso { get; set; } = string.Empty;
         public string ImagemIlustracaoUrl { get; set; } = string.Empty;
+        public string? VideoUrl { get; set; }
         public string RepeticaoSugerida { get; set; } = string.Empty;
         public int DuracaoSegundos { get; set; }
         public bool Ativo { get; set; }
