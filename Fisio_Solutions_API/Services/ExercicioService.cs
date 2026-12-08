@@ -68,6 +68,11 @@ namespace Fisio_Solutions_API.Services
                 IsSaved = false
             };
         }
+
+        public void InvalidateCache()
+        {
+            // Componente base não mantém cache próprio; tratado pelos Decorators.
+        }
     }
 }
 

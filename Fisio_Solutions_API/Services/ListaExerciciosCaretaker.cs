@@ -17,11 +17,11 @@ namespace Fisio_Solutions_API.Services
             _cache = cache;
         }
 
-        public void SaveState(int usuarioId, ListaExerciciosMemento memento)
+        public void SaveState(int usuarioId, int playlistId, ListaExerciciosMemento memento)
         {
             ArgumentNullException.ThrowIfNull(memento);
 
-            var cacheKey = GetCacheKey(usuarioId);
+            var cacheKey = GetCacheKey(usuarioId, playlistId);
             var stack = _cache.GetOrCreate(cacheKey, entry =>
             {
                 entry.SlidingExpiration = HistoryExpiration;
@@ -31,9 +31,9 @@ namespace Fisio_Solutions_API.Services
             stack.Push(memento);
         }
 
-        public ListaExerciciosMemento? PopState(int usuarioId)
+        public ListaExerciciosMemento? PopState(int usuarioId, int playlistId)
         {
-            var cacheKey = GetCacheKey(usuarioId);
+            var cacheKey = GetCacheKey(usuarioId, playlistId);
 
             if (_cache.TryGetValue(cacheKey, out Stack<ListaExerciciosMemento>? stack)
                 && stack != null
@@ -45,15 +45,16 @@ namespace Fisio_Solutions_API.Services
             return null;
         }
 
-        public bool HasHistory(int usuarioId)
+        public bool HasHistory(int usuarioId, int playlistId)
         {
-            var cacheKey = GetCacheKey(usuarioId);
+            var cacheKey = GetCacheKey(usuarioId, playlistId);
             return _cache.TryGetValue(cacheKey, out Stack<ListaExerciciosMemento>? stack)
                 && stack != null
                 && stack.Count > 0;
         }
 
-        private static string GetCacheKey(int usuarioId) => $"lista_memento_history:user:{usuarioId}";
+        private static string GetCacheKey(int usuarioId, int playlistId) =>
+            $"lista_memento_history:user:{usuarioId}:playlist:{playlistId}";
     }
 }
 

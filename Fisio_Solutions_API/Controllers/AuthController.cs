@@ -16,25 +16,30 @@ namespace Fisio_Solutions_API.Controllers
         private readonly AppDbContext _context;
         private readonly IPasswordHasher _passwordHasher;
         private readonly ITokenService _tokenService;
+        private readonly IExercicioService _exercicioService;
+        private readonly IAiService _aiService;
         private readonly ILogger<AuthController> _logger;
 
         public AuthController(
             AppDbContext context,
             IPasswordHasher passwordHasher,
             ITokenService tokenService,
+            IExercicioService exercicioService,
+            IAiService aiService,
             ILogger<AuthController> logger)
         {
             _context = context;
             _passwordHasher = passwordHasher;
             _tokenService = tokenService;
+            _exercicioService = exercicioService;
+            _aiService = aiService;
             _logger = logger;
         }
 
         /// <summary>
         /// US02: Registro de Conta de Usuário (Autenticação)
-        /// Validação de formato de e-mail e conferência obrigatória de confirmação de senha.
-        /// Validação para impedir criação de contas com e-mails já existentes.
-        /// Persistência dos dados através da API C# .NET criptografando a senha em hash seguro.
+        /// Cria usuário com papel padrão 'cliente' e gera automaticamente a playlist inicial
+        /// "Playlist para [Profissão do usuário]" com auxílio da API de IA.
         /// </summary>
         [HttpPost("register")]
         public async Task<IActionResult> Register([FromBody] RegisterRequest request)
@@ -64,6 +69,7 @@ namespace Fisio_Solutions_API.Controllers
                 BirthDate = request.BirthDate.Trim(),
                 Email = normalizedEmail,
                 Profession = request.Profession.Trim(),
+                Role = UserRoles.Cliente,
                 PasswordHash = hash,
                 PasswordSalt = salt,
                 CreatedAt = DateTime.UtcNow
@@ -72,6 +78,9 @@ namespace Fisio_Solutions_API.Controllers
             _context.Users.Add(user);
             await _context.SaveChangesAsync();
 
+            // Cria a playlist inicial personalizada "Playlist para [Profissão do usuário]" auxiliada pela IA
+            await CriarPlaylistInicialPorProfissaoAsync(user);
+
             // Gera o token JWT com validade temporária
             var (token, expiration) = _tokenService.GenerateToken(user);
 
@@ -79,14 +88,7 @@ namespace Fisio_Solutions_API.Controllers
             {
                 Token = token,
                 Expiration = expiration,
-                User = new UserDto
-                {
-                    Id = user.Id,
-                    FullName = user.FullName,
-                    BirthDate = user.BirthDate,
-                    Email = user.Email,
-                    Profession = user.Profession
-                }
+                User = MapToUserDto(user)
             };
 
             return CreatedAtAction(nameof(GetProfile), new { id = user.Id }, response);
@@ -94,8 +96,7 @@ namespace Fisio_Solutions_API.Controllers
 
         /// <summary>
         /// US03: Autenticação de Usuário e Gestão de Sessão (Login / Autenticação)
-        /// Retorno de token JWT criptografado com validade temporária e canal HTTPS.
-        /// Notificação clara de erro em caso de credenciais inválidas.
+        /// Retorno de token JWT criptografado com validade temporária e papel do usuário.
         /// </summary>
         [HttpPost("login")]
         public async Task<IActionResult> Login([FromBody] LoginRequest request)
@@ -127,14 +128,7 @@ namespace Fisio_Solutions_API.Controllers
             {
                 Token = token,
                 Expiration = expiration,
-                User = new UserDto
-                {
-                    Id = user.Id,
-                    FullName = user.FullName,
-                    BirthDate = user.BirthDate,
-                    Email = user.Email,
-                    Profession = user.Profession
-                }
+                User = MapToUserDto(user)
             };
 
             return Ok(response);
@@ -167,6 +161,7 @@ namespace Fisio_Solutions_API.Controllers
                     GoogleId = request.GoogleId,
                     BirthDate = "",
                     Profession = "Paciente",
+                    Role = UserRoles.Cliente,
                     PasswordHash = hash,
                     PasswordSalt = salt,
                     CreatedAt = DateTime.UtcNow
@@ -174,6 +169,8 @@ namespace Fisio_Solutions_API.Controllers
 
                 _context.Users.Add(user);
                 await _context.SaveChangesAsync();
+
+                await CriarPlaylistInicialPorProfissaoAsync(user);
             }
             else if (string.IsNullOrEmpty(user.GoogleId))
             {
@@ -187,14 +184,7 @@ namespace Fisio_Solutions_API.Controllers
             {
                 Token = token,
                 Expiration = expiration,
-                User = new UserDto
-                {
-                    Id = user.Id,
-                    FullName = user.FullName,
-                    BirthDate = user.BirthDate,
-                    Email = user.Email,
-                    Profession = user.Profession
-                }
+                User = MapToUserDto(user)
             };
 
             return Ok(response);
@@ -254,14 +244,66 @@ namespace Fisio_Solutions_API.Controllers
                 return NotFound();
             }
 
-            return Ok(new UserDto
+            return Ok(MapToUserDto(user));
+        }
+
+        private async Task CriarPlaylistInicialPorProfissaoAsync(User user)
+        {
+            try
+            {
+                var profissao = string.IsNullOrWhiteSpace(user.Profession)
+                    ? "Paciente"
+                    : user.Profession.Trim();
+
+                var playlistInicial = new ListaExercicios
+                {
+                    UsuarioId = user.Id,
+                    NomeLista = $"Playlist para {profissao}",
+                    Categoria = null,
+                    CreatedAt = DateTime.UtcNow
+                };
+
+                _context.ListasExercicios.Add(playlistInicial);
+                await _context.SaveChangesAsync();
+
+                var catalogo = await _exercicioService.GetAllAsync(null, null);
+                if (catalogo.Count > 0)
+                {
+                    var recomendacoes = await _aiService.RecomendarExerciciosPorProfissaoAsync(profissao, catalogo);
+                    var ordem = 1;
+                    foreach (var rec in recomendacoes)
+                    {
+                        _context.ListaExercicioItens.Add(new ListaExercicioItem
+                        {
+                            ListaId = playlistInicial.Id,
+                            ExercicioId = rec.ExercicioId,
+                            OrdemPosicao = ordem++
+                        });
+                    }
+
+                    if (ordem > 1)
+                    {
+                        await _context.SaveChangesAsync();
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Não foi possível gerar os itens da playlist inicial para o usuário {UserId}.", user.Id);
+            }
+        }
+
+        private static UserDto MapToUserDto(User user)
+        {
+            return new UserDto
             {
                 Id = user.Id,
                 FullName = user.FullName,
                 BirthDate = user.BirthDate,
                 Email = user.Email,
-                Profession = user.Profession
-            });
+                Profession = user.Profession,
+                Role = UserRoles.NormalizeOrDefault(user.Role)
+            };
         }
     }
 }

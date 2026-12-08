@@ -9,6 +9,7 @@ namespace Fisio_Solutions_API.Services
     {
         Task<List<ExercicioDto>> GetAllAsync(string? regiaoCorpo, int? usuarioId);
         Task<ExercicioDto?> GetByIdAsync(int id, int? usuarioId);
+        void InvalidateCache();
     }
 }
 

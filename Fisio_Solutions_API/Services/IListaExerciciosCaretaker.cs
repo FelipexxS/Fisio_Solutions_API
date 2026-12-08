@@ -8,9 +8,9 @@ namespace Fisio_Solutions_API.Services
     /// </summary>
     public interface IListaExerciciosCaretaker
     {
-        void SaveState(int usuarioId, ListaExerciciosMemento memento);
-        ListaExerciciosMemento? PopState(int usuarioId);
-        bool HasHistory(int usuarioId);
+        void SaveState(int usuarioId, int playlistId, ListaExerciciosMemento memento);
+        ListaExerciciosMemento? PopState(int usuarioId, int playlistId);
+        bool HasHistory(int usuarioId, int playlistId);
     }
 }
 

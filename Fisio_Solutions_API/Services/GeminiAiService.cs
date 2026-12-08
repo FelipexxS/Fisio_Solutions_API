@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Fisio_Solutions_API.DTOs;
+using Fisio_Solutions_API.Models;
 
 namespace Fisio_Solutions_API.Services
 {
@@ -105,28 +106,105 @@ Retorne APENAS um array JSON válido (sem blocos markdown) no seguinte formato e
             return RecomendarLocalmenteFallback(queixa, catalogoExercicios);
         }
 
-        public async Task<CriarDicaErgonomiaDto> GerarDicaErgonomiaPorProfissaoAsync(
+        public async Task<List<RecomendacaoIaResult>> RecomendarExerciciosPorProfissaoAsync(
             string profissao,
-            List<string> titulosExistentes)
+            List<ExercicioDto> catalogoExercicios)
         {
+            if (catalogoExercicios.Count == 0)
+            {
+                return new List<RecomendacaoIaResult>();
+            }
+
             var profissaoLimpa = string.IsNullOrWhiteSpace(profissao)
-                ? "Profissional"
+                ? "Paciente"
                 : profissao.Trim();
 
             var apiKey = _configuration["Gemini:ApiKey"]
                       ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY");
             var model = _configuration["Gemini:Model"] ?? "gemini-2.5-flash";
 
-            var imagensDisponiveis = new[]
+            if (!string.IsNullOrWhiteSpace(apiKey))
             {
-                "ergonomics_banner",
-                "exercise_ilustration_1",
-                "exercise_ilustration_2",
-                "exercise_ilustration_3",
-                "exercise_ilustration_4",
-                "exercise_ilustration_5"
-            };
-            var imagemEscolhida = imagensDisponiveis[titulosExistentes.Count % imagensDisponiveis.Length];
+                try
+                {
+                    var catalogoResumo = catalogoExercicios.Select(e => new
+                    {
+                        e.Id,
+                        e.Titulo,
+                        e.RegiaoCorpo,
+                        e.Objetivo,
+                        e.DescricaoPassoAPasso
+                    });
+
+                    var prompt = $@"Você é um fisioterapeuta especialista em saúde ocupacional e ergonomia.
+Analise a profissão informada pelo usuário ao criar sua conta e selecione de 3 a 5 exercícios do catálogo abaixo para compor sua playlist inicial preventiva (""Playlist para {profissaoLimpa}"").
+Priorize as regiões corporais mais exigidas e os riscos ergonômicos típicos dessa profissão.
+
+Profissão do usuário: ""{profissaoLimpa}""
+
+Catálogo de exercícios disponíveis (JSON):
+{JsonSerializer.Serialize(catalogoResumo)}
+
+Retorne APENAS um array JSON válido (sem blocos markdown) no seguinte formato exato:
+[
+  {{
+    ""exercicioId"": 1,
+    ""motivoRecomendacao"": ""Explicação curta e direta (1 frase) do porquê este exercício foi incluído na playlist para {profissaoLimpa}.""
+  }}
+]";
+
+                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(7));
+                    var responseText = await CallGeminiJsonAsync(apiKey, model, prompt, cts.Token);
+                    if (!string.IsNullOrWhiteSpace(responseText))
+                    {
+                        var cleanedJson = CleanJsonBlock(responseText);
+                        var recomendacoes = JsonSerializer.Deserialize<List<RecomendacaoIaResult>>(cleanedJson, JsonOptions);
+
+                        if (recomendacoes != null && recomendacoes.Count > 0)
+                        {
+                            var validIds = catalogoExercicios.Select(e => e.Id).ToHashSet();
+                            var filtradas = recomendacoes
+                                .Where(r => validIds.Contains(r.ExercicioId))
+                                .GroupBy(r => r.ExercicioId)
+                                .Select(g => g.First())
+                                .Take(5)
+                                .ToList();
+
+                            if (filtradas.Count > 0)
+                            {
+                                return filtradas;
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Falha ao consultar API do Gemini para playlist inicial da profissão '{Profissao}'. Utilizando motor ocupacional local como fallback.", profissaoLimpa);
+                }
+            }
+            else
+            {
+                _logger.LogInformation("Chave Gemini:ApiKey não configurada. Gerando playlist inicial ocupacional localmente para '{Profissao}'.", profissaoLimpa);
+            }
+
+            return RecomendarLocalmentePorProfissaoFallback(profissaoLimpa, catalogoExercicios);
+        }
+
+        public async Task<CriarDicaErgonomiaDto> GerarDicaErgonomiaPorProfissaoAsync(
+            string profissao,
+            List<string> titulosExistentes,
+            string? categoriaPreferida = null)
+        {
+            var profissaoLimpa = string.IsNullOrWhiteSpace(profissao)
+                ? "Profissional de Escritório"
+                : profissao.Trim();
+
+            var categoriaBase = InferirCategoriaPorProfissao(profissaoLimpa, categoriaPreferida);
+            var imagemCategoria = CategoriasErgonomia.ObterImagemPorCategoria(categoriaBase);
+
+            var apiKey = _configuration["Gemini:ApiKey"]
+                      ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY");
+            var model = _configuration["Gemini:Model"] ?? "gemini-2.5-flash";
 
             if (!string.IsNullOrWhiteSpace(apiKey))
             {
@@ -136,20 +214,26 @@ Retorne APENAS um array JSON válido (sem blocos markdown) no seguinte formato e
                         ? string.Join(", ", titulosExistentes.Select(t => $"\"{t}\""))
                         : "Nenhuma";
 
+                    var instrucaoCategoria = CategoriasErgonomia.TryNormalizar(categoriaPreferida, out _)
+                        ? $@"A dica DEVE pertencer obrigatoriamente à categoria ""{categoriaBase}""."
+                        : $@"Classifique a profissão ""{profissaoLimpa}"" em uma das duas categorias existentes no sistema: ""{CategoriasErgonomia.Escritorio}"" (trabalho sentado, computador, administrativo, estudos) ou ""{CategoriasErgonomia.TrabalhoPesado}"" (esforço físico, levantamento de cargas, construção, estoque, indústria, manutenção, trabalho braçal ou em pé constante). Sugestão inicial: ""{categoriaBase}"".";
+
                     var prompt = $@"Você é um fisioterapeuta especialista em saúde ocupacional e ergonomia.
 Crie uma nova dica diária de ergonomia altamente prática e personalizada para um usuário cuja profissão é: ""{profissaoLimpa}"".
+{instrucaoCategoria}
 
 Dicas já cadastradas (NÃO repita estes temas/títulos): {listaEvitar}
 
 A dica deve seguir exatamente a estrutura das demais dicas do aplicativo:
-- Um título claro e direto (máximo 120 caracteres) mencionando o hábito ergonômico ou a rotina de {profissaoLimpa}.
+- Um título claro e direto (máximo 120 caracteres) adaptado à realidade da categoria e de {profissaoLimpa}.
+- O campo ""categoria"" preenchido EXATAMENTE com ""{CategoriasErgonomia.Escritorio}"" ou ""{CategoriasErgonomia.TrabalhoPesado}"".
 - Um conteúdo dividido em um parágrafo introdutório curto explicando o benefício, seguido de uma seção ""Orientações práticas:"" com 3 itens numerados (1., 2., 3.).
 
 Retorne APENAS um objeto JSON válido (sem blocos markdown) no seguinte formato exato:
 {{
   ""titulo"": ""Título da dica aqui"",
-  ""conteudo"": ""Parágrafo introdutório...\n\nOrientações práticas:\n1. Primeira orientação.\n2. Segunda orientação.\n3. Terceira orientação."",
-  ""imagemIlustracaoUrl"": ""{imagemEscolhida}""
+  ""categoria"": ""{categoriaBase}"",
+  ""conteudo"": ""Parágrafo introdutório...\n\nOrientações práticas:\n1. Primeira orientação.\n2. Segunda orientação.\n3. Terceira orientação.""
 }}";
 
                     var responseText = await CallGeminiJsonAsync(apiKey, model, prompt);
@@ -161,10 +245,12 @@ Retorne APENAS um objeto JSON válido (sem blocos markdown) no seguinte formato 
                             !string.IsNullOrWhiteSpace(dicaGerada.Titulo) &&
                             !string.IsNullOrWhiteSpace(dicaGerada.Conteudo))
                         {
-                            if (string.IsNullOrWhiteSpace(dicaGerada.ImagemIlustracaoUrl))
-                            {
-                                dicaGerada.ImagemIlustracaoUrl = imagemEscolhida;
-                            }
+                            var categoriaFinal = CategoriasErgonomia.TryNormalizar(categoriaPreferida, out var forcarCat)
+                                ? forcarCat
+                                : (CategoriasErgonomia.TryNormalizar(dicaGerada.Categoria, out var catIa) ? catIa : categoriaBase);
+
+                            dicaGerada.Categoria = categoriaFinal;
+                            dicaGerada.ImagemIlustracaoUrl = CategoriasErgonomia.ObterImagemPorCategoria(categoriaFinal);
                             return dicaGerada;
                         }
                     }
@@ -176,14 +262,46 @@ Retorne APENAS um objeto JSON válido (sem blocos markdown) no seguinte formato 
             }
             else
             {
-                _logger.LogInformation("Chave Gemini:ApiKey não configurada. Gerando dica de ergonomia personalizada localmente para a profissão '{Profissao}'.", profissaoLimpa);
+                _logger.LogInformation("Chave Gemini:ApiKey não configurada. Gerando dica de ergonomia personalizada localmente para a profissão '{Profissao}' ({Categoria}).", profissaoLimpa, categoriaBase);
             }
 
-            return GerarDicaLocalPorProfissaoFallback(profissaoLimpa, titulosExistentes, imagemEscolhida);
+            return GerarDicaLocalPorProfissaoFallback(profissaoLimpa, categoriaBase, titulosExistentes, imagemCategoria);
+        }
+
+        private static string InferirCategoriaPorProfissao(string profissao, string? categoriaPreferida)
+        {
+            if (CategoriasErgonomia.TryNormalizar(categoriaPreferida, out var preferida))
+            {
+                return preferida;
+            }
+
+            var norm = RemoveDiacritics(profissao.ToLowerInvariant());
+
+            var termosTrabalhoPesado = new[]
+            {
+                "pedreiro", "construcao", "servente", "obra", "mecanico", "eletricista",
+                "encanador", "estoquista", "almoxarif", "logistica", "carregador", "entregador",
+                "marceneiro", "carpinteiro", "soldador", "serralheiro", "metalurg", "operador",
+                "industria", "fabrica", "producao", "agricultor", "rural", "lavrador", "jardineiro",
+                "limpeza", "faxin", "zelador", "servicos gerais", "cozinheir", "padeiro", "acougueiro",
+                "enferm", "cuidador", "maca", "bombeiro", "policial", "seguranca", "vigilante",
+                "garcom", "repositor", "montador", "pintor", "frete", "caminhoneiro", "pesado", "bracal"
+            };
+
+            foreach (var termo in termosTrabalhoPesado)
+            {
+                if (norm.Contains(termo))
+                {
+                    return CategoriasErgonomia.TrabalhoPesado;
+                }
+            }
+
+            return CategoriasErgonomia.Escritorio;
         }
 
         private static CriarDicaErgonomiaDto GerarDicaLocalPorProfissaoFallback(
             string profissao,
+            string categoria,
             List<string> titulosExistentes,
             string imagemUrl)
         {
@@ -191,29 +309,37 @@ Retorne APENAS um objeto JSON válido (sem blocos markdown) no seguinte formato 
                 .Select(t => RemoveDiacritics(t.ToLowerInvariant()))
                 .ToHashSet();
 
-            var candidatos = new List<(string Titulo, string Conteudo)>
-            {
-                (
-                    $"Ergonomia Diária para {profissao}: Alinhamento Cervical e Lombar",
-                    $"Na rotina de {profissao}, manter o alinhamento da coluna vertebral evita sobrecarga nos discos lombares e tensão acumulada nos ombros ao final do expediente.\n\nOrientações práticas:\n1. Apoie totalmente a região lombar no encosto da cadeira ou mantenha a pelve neutra durante suas atividades principais.\n2. Evite projetar a cabeça para a frente ao focar em telas ou documentos; mantenha o queixo paralelo ao chão.\n3. A cada 50 minutos de concentração contínua, faça 3 respirações profundas soltando o peso dos ombros."
-                ),
-                (
-                    $"Prevenção de Sobrecarga nos Punhos e Ombros ({profissao})",
-                    $"Movimentos repetitivos e posturas estáticas prolongadas na atuação como {profissao} exigem cuidado especial com as articulações dos membros superiores.\n\nOrientações práticas:\n1. Mantenha os cotovelos próximos ao tronco em um ângulo entre 90 e 100 graus para reduzir a tensão no músculo trapézio.\n2. Evite apoiar o peso dos braços diretamente sobre quinas rígidas da mesa ou bancada.\n3. Realize rotações suaves de punhos e abertura das mãos por 30 segundos entre tarefas longas."
-                ),
-                (
-                    $"Organização do Espaço de Trabalho para {profissao}",
-                    $"Organizar as ferramentas de uso frequente na rotina de {profissao} diminui rotações desnecessárias de tronco e fadiga muscular precoce.\n\nOrientações práticas:\n1. Posicione os itens que você usa a cada poucos minutos dentro da chamada zona de alcance primário (sem precisar esticar o braço totalmente).\n2. Ajuste a iluminação do ambiente para evitar reflexos diretos que forcem a inclinação do pescoço.\n3. Alterne tarefas que exigem alta precisão motora com pequenas pausas de mobilidade em pé."
-                ),
-                (
-                    $"Descanso Visual e Descompressão Muscular para {profissao}",
-                    $"A fadiga mental e visual na rotina de {profissao} reflete diretamente na contração involuntária da musculatura cervical e suboccipital.\n\nOrientações práticas:\n1. Aplique pausas visuais olhando para longe da área de trabalho por 20 segundos a cada ciclo de foco.\n2. Verifique se seus ombros não estão elevados em direção às orelhas durante momentos de maior demanda ou prazos.\n3. Hidrate-se regularmente ao longo do turno para manter a saúde dos tecidos musculares e articulares."
-                ),
-                (
-                    $"Cuidado com a Circulação dos Membros Inferiores ({profissao})",
-                    $"Seja permanecendo sentado ou em pé por longos períodos na rotina de {profissao}, o retorno venoso das pernas precisa ser estimulado ao longo do dia.\n\nOrientações práticas:\n1. Evite cruzar as pernas por mais de 15 minutos seguidos para não comprimir a circulação poplítea e desalinhar o quadril.\n2. Faça movimentos de ponta de pé e calcanhar 10 vezes a cada hora para ativar a panturrilha.\n3. Mantenha a planta dos pés firme no chão ou em apoio ergonômico adequado para sua estatura."
-                )
-            };
+            var candidatos = categoria == CategoriasErgonomia.TrabalhoPesado
+                ? new List<(string Titulo, string Conteudo)>
+                {
+                    (
+                        $"Proteção Lombar e Levantamento Seguro na Rotina de {profissao}",
+                        $"Atividades com exigência física intensa na atuação como {profissao} requerem biomecânica adequada para proteger os discos intervertebrais contra sobrecargas.\n\nOrientações práticas:\n1. Ao erguer cargas ou equipamentos do solo, dobre os joelhos mantendo a coluna alinhada e use a força da musculatura das coxas.\n2. Segure objetos pesados sempre próximos ao centro do corpo e nunca gire o tronco sustentando peso; mova os pés para virar.\n3. Divida cargas excessivas ou utilize carrinhos e apoios mecânicos sempre que disponíveis."
+                    ),
+                    (
+                        $"Prevenção de Sobrecarga em Ombros e Punhos ({profissao})",
+                        $"O manuseio frequente de ferramentas e materiais na rotina de {profissao} exige estabilidade articular nos membros superiores.\n\nOrientações práticas:\n1. Evite manter os braços elevados acima da linha dos ombros por longos períodos; aproxime-se do ponto de trabalho com apoios seguros.\n2. Mantenha os punhos firmes e alinhados ao aplicar força manual, evitando torções bruscas em fim de amplitude.\n3. Alterne o uso de grupos musculares entre tarefas pesadas e tarefas de menor impacto ao longo do turno."
+                    ),
+                    (
+                        $"Recuperação Muscular, Hidratação e Trabalho em Pé ({profissao})",
+                        $"Jornadas dinâmicas e em pé na rotina de {profissao} aumentam o gasto energético e o impacto sobre joelhos, tornozelos e coluna lombar.\n\nOrientações práticas:\n1. Utilize calçados adequados com bom amortecimento e evite permanecer com os joelhos totalmente travados quando estiver parado.\n2. Realize breves pausas de recuperação muscular e mantenha hidratação regular para evitar fadiga precoce e cãibras.\n3. Antes de iniciar esforços mais intensos, faça movimentos leves de mobilidade articular nos ombros, quadril e coluna."
+                    )
+                }
+                : new List<(string Titulo, string Conteudo)>
+                {
+                    (
+                        $"Ergonomia no Escritório para {profissao}: Alinhamento Cervical e Lombar",
+                        $"Na rotina de escritório como {profissao}, manter o alinhamento da coluna sentada evita sobrecarga nos discos lombares e tensão nos ombros ao final do expediente.\n\nOrientações práticas:\n1. Apoie totalmente a região lombar no encosto da cadeira mantendo joelhos e quadris próximos a 90 graus.\n2. Posicione a tela na altura dos olhos para evitar projetar a cabeça para a frente durante a leitura.\n3. A cada 50 minutos sentado, levante-se por 2 minutos e solte a tensão dos ombros."
+                    ),
+                    (
+                        $"Prevenção de LER/DORT na Mesa de Trabalho ({profissao})",
+                        $"O uso contínuo de teclado e mouse na atuação como {profissao} exige posicionamento neutro das articulações dos membros superiores.\n\nOrientações práticas:\n1. Mantenha os cotovelos próximos ao tronco apoiados na altura da mesa para aliviar o músculo trapézio.\n2. Evite apoiar os punhos diretamente sobre quinas vivas da mesa durante a digitação.\n3. Realize rotações suaves de punhos e abertura dos dedos por 30 segundos entre blocos intensos de trabalho."
+                    ),
+                    (
+                        $"Descanso Visual e Organização da Estação de Trabalho para {profissao}",
+                        $"A fadiga visual diante de telas na rotina de {profissao} provoca contração reflexa da musculatura cervical e dores de cabeça.\n\nOrientações práticas:\n1. Pratique a pausa visual olhando para um ponto distante a 6 metros por 20 segundos a cada 20 minutos de foco.\n2. Mantenha objetos de uso constante (mouse, caderno, telefone) na zona de alcance próximo para evitar torções repetidas.\n3. Ajuste o brilho do monitor e a iluminação da sala para eliminar reflexos diretos na tela."
+                    )
+                };
 
             foreach (var candidato in candidatos)
             {
@@ -223,6 +349,7 @@ Retorne APENAS um objeto JSON válido (sem blocos markdown) no seguinte formato 
                     return new CriarDicaErgonomiaDto
                     {
                         Titulo = candidato.Titulo,
+                        Categoria = categoria,
                         Conteudo = candidato.Conteudo,
                         ImagemIlustracaoUrl = imagemUrl
                     };
@@ -230,15 +357,24 @@ Retorne APENAS um objeto JSON válido (sem blocos markdown) no seguinte formato 
             }
 
             var diaAtual = DateTime.Now.ToString("dd/MM");
-            return new CriarDicaErgonomiaDto
-            {
-                Titulo = $"Check-up Ergonômico do Dia ({diaAtual}) para {profissao}",
-                Conteudo = $"Pequenos ajustes posturais ao longo do expediente de {profissao} previnem dores crônicas e melhoram sua disposição diária.\n\nOrientações práticas:\n1. Revise a altura do seu assento e o apoio da região lombar no início do turno.\n2. Faça uma pausa ativa de 2 minutos para alongar pescoço, coluna e punhos.\n3. Observe e corrija compensações posturais quando sentir cansaço no fim da tarde.",
-                ImagemIlustracaoUrl = imagemUrl
-            };
+            return categoria == CategoriasErgonomia.TrabalhoPesado
+                ? new CriarDicaErgonomiaDto
+                {
+                    Titulo = $"Check-up Ergonômico de Campo ({diaAtual}) para {profissao}",
+                    Categoria = categoria,
+                    Conteudo = $"Cuidados diários com a postura operacional na rotina de {profissao} reduzem o risco de lesões osteomusculares e preservam sua energia.\n\nOrientações práticas:\n1. Prepare as articulações com 2 minutos de mobilidade leve antes de iniciar o manuseio de peso.\n2. Priorize a força das pernas e o abdômen firme sempre que precisar agachar ou erguer materiais.\n3. Respeite microintervalos de recuperação e hidratação ao longo do turno.",
+                    ImagemIlustracaoUrl = imagemUrl
+                }
+                : new CriarDicaErgonomiaDto
+                {
+                    Titulo = $"Check-up Ergonômico de Escritório ({diaAtual}) para {profissao}",
+                    Categoria = categoria,
+                    Conteudo = $"Pequenos ajustes na estação de trabalho de {profissao} previnem dores cervicais e lombares ao longo da semana.\n\nOrientações práticas:\n1. Confira a altura do assento, o apoio dos pés e o encosto lombar ao iniciar o expediente.\n2. Faça uma pausa ativa de 2 minutos a cada hora para caminhar e alongar pescoço e punhos.\n3. Corrija a postura caso perceba os ombros elevados ou o tronco inclinado sobre a mesa.",
+                    ImagemIlustracaoUrl = imagemUrl
+                };
         }
 
-        private async Task<string?> CallGeminiJsonAsync(string apiKey, string model, string prompt)
+        private async Task<string?> CallGeminiJsonAsync(string apiKey, string model, string prompt, CancellationToken cancellationToken = default)
         {
             var url = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={apiKey}";
 
@@ -266,10 +402,10 @@ Retorne APENAS um objeto JSON válido (sem blocos markdown) no seguinte formato 
                 Encoding.UTF8,
                 "application/json");
 
-            using var response = await _httpClient.PostAsync(url, content);
+            using var response = await _httpClient.PostAsync(url, content, cancellationToken);
             response.EnsureSuccessStatusCode();
 
-            var responseJson = await response.Content.ReadAsStringAsync();
+            var responseJson = await response.Content.ReadAsStringAsync(cancellationToken);
             using var doc = JsonDocument.Parse(responseJson);
 
             if (doc.RootElement.TryGetProperty("candidates", out var candidates) &&
@@ -421,6 +557,81 @@ Retorne APENAS um objeto JSON válido (sem blocos markdown) no seguinte formato 
                     MotivoRecomendacao = p.Motivo
                 })
                 .ToList();
+        }
+
+        private static List<RecomendacaoIaResult> RecomendarLocalmentePorProfissaoFallback(
+            string profissao,
+            List<ExercicioDto> catalogo)
+        {
+            var categoriaOcupacional = InferirCategoriaPorProfissao(profissao, null);
+            var norm = RemoveDiacritics(profissao.ToLowerInvariant());
+
+            // Constrói uma queixa ocupacional sintética para aproveitar o motor semântico e complementar por regiões prioritárias
+            string perfilSintetico;
+            string[] regioesPrioritarias;
+
+            if (norm.Contains("motorista") || norm.Contains("caminhoneiro") || norm.Contains("uber") || norm.Contains("piloto"))
+            {
+                perfilSintetico = "sentado dirigindo lombar coluna pescoco pernas panturrilha circulacao";
+                regioesPrioritarias = new[] { "Coluna", "Pescoço", "Pernas", "Braços" };
+            }
+            else if (norm.Contains("professor") || norm.Contains("vendedor") || norm.Contains("atendente") || norm.Contains("enferm") || norm.Contains("cozinheir") || norm.Contains("garcom"))
+            {
+                perfilSintetico = "em pe caminhar pernas panturrilha lombar coluna ombros bracos";
+                regioesPrioritarias = new[] { "Pernas", "Coluna", "Braços", "Pescoço" };
+            }
+            else if (categoriaOcupacional == CategoriasErgonomia.TrabalhoPesado)
+            {
+                perfilSintetico = "lombar coluna forca estabilidade ombros bracos pernas joelho";
+                regioesPrioritarias = new[] { "Coluna", "Pernas", "Braços", "Pescoço" };
+            }
+            else
+            {
+                // Escritório, TI, administrativo, design, estudantes, etc.
+                perfilSintetico = "sentado computador monitor teclado mouse digitar punho pescoco cervical coluna lombar";
+                regioesPrioritarias = new[] { "Pescoço", "Braços", "Coluna", "Pernas" };
+            }
+
+            var selecionados = new List<RecomendacaoIaResult>();
+            var usados = new HashSet<int>();
+
+            // Garante cobertura equilibrada das regiões prioritárias da profissão
+            foreach (var regiao in regioesPrioritarias)
+            {
+                var candidato = catalogo.FirstOrDefault(e =>
+                    !usados.Contains(e.Id) &&
+                    string.Equals(e.RegiaoCorpo, regiao, StringComparison.OrdinalIgnoreCase));
+
+                if (candidato != null)
+                {
+                    usados.Add(candidato.Id);
+                    selecionados.Add(new RecomendacaoIaResult
+                    {
+                        ExercicioId = candidato.Id,
+                        MotivoRecomendacao = $"Selecionado preventivamente para a rotina de {profissao} ({candidato.RegiaoCorpo})."
+                    });
+                }
+
+                if (selecionados.Count >= 4)
+                {
+                    break;
+                }
+            }
+
+            if (selecionados.Count < 4)
+            {
+                var extras = RecomendarLocalmenteFallback(perfilSintetico, catalogo);
+                foreach (var extra in extras)
+                {
+                    if (usados.Add(extra.ExercicioId))
+                    {
+                        selecionados.Add(extra);
+                        if (selecionados.Count >= 4) break;
+                    }
+                }
+            }
+
+            return selecionados;
         }
 
         private static string RemoveDiacritics(string text)

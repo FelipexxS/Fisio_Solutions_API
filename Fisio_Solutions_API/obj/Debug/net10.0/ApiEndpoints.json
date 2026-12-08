@@ -80,7 +80,13 @@
     "HttpMethod": "GET",
     "IsController": true,
     "Order": 0,
-    "Parameters": [],
+    "Parameters": [
+      {
+        "Name": "categoria",
+        "Type": "System.String",
+        "IsRequired": false
+      }
+    ],
     "ReturnTypes": []
   },
   {
@@ -154,6 +160,16 @@
   },
   {
     "ContainingType": "Fisio_Solutions_API.Controllers.DicasErgonomiaController",
+    "Method": "GetCategorias",
+    "RelativePath": "api/dicas-ergonomia/categorias",
+    "HttpMethod": "GET",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "Fisio_Solutions_API.Controllers.DicasErgonomiaController",
     "Method": "GerarDicaPersonalizadaIa",
     "RelativePath": "api/dicas-ergonomia/gerar-ia",
     "HttpMethod": "POST",
@@ -191,6 +207,22 @@
   },
   {
     "ContainingType": "Fisio_Solutions_API.Controllers.ExerciciosController",
+    "Method": "Create",
+    "RelativePath": "api/Exercicios",
+    "HttpMethod": "POST",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "request",
+        "Type": "Fisio_Solutions_API.DTOs.CriarExercicioDto",
+        "IsRequired": true
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "Fisio_Solutions_API.Controllers.ExerciciosController",
     "Method": "GetById",
     "RelativePath": "api/Exercicios/{id}",
     "HttpMethod": "GET",
@@ -206,6 +238,43 @@
         "Name": "usuarioId",
         "Type": "System.Nullable\u00601[[System.Int32, System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]",
         "IsRequired": false
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "Fisio_Solutions_API.Controllers.ExerciciosController",
+    "Method": "Update",
+    "RelativePath": "api/Exercicios/{id}",
+    "HttpMethod": "PUT",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "id",
+        "Type": "System.Int32",
+        "IsRequired": true
+      },
+      {
+        "Name": "request",
+        "Type": "Fisio_Solutions_API.DTOs.AtualizarExercicioDto",
+        "IsRequired": true
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "Fisio_Solutions_API.Controllers.ExerciciosController",
+    "Method": "Delete",
+    "RelativePath": "api/Exercicios/{id}",
+    "HttpMethod": "DELETE",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "id",
+        "Type": "System.Int32",
+        "IsRequired": true
       }
     ],
     "ReturnTypes": []
@@ -233,6 +302,22 @@
   },
   {
     "ContainingType": "Fisio_Solutions_API.Controllers.ListasController",
+    "Method": "GetPlaylists",
+    "RelativePath": "api/Listas",
+    "HttpMethod": "GET",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "usuarioId",
+        "Type": "System.Nullable\u00601[[System.Int32, System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]",
+        "IsRequired": false
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "Fisio_Solutions_API.Controllers.ListasController",
     "Method": "AdicionarExercicio",
     "RelativePath": "api/Listas",
     "HttpMethod": "POST",
@@ -249,30 +334,14 @@
   },
   {
     "ContainingType": "Fisio_Solutions_API.Controllers.ListasController",
-    "Method": "GetMinhaLista",
-    "RelativePath": "api/Listas",
+    "Method": "GetPlaylistById",
+    "RelativePath": "api/Listas/{playlistId}",
     "HttpMethod": "GET",
     "IsController": true,
     "Order": 0,
     "Parameters": [
       {
-        "Name": "usuarioId",
-        "Type": "System.Nullable\u00601[[System.Int32, System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]",
-        "IsRequired": false
-      }
-    ],
-    "ReturnTypes": []
-  },
-  {
-    "ContainingType": "Fisio_Solutions_API.Controllers.ListasController",
-    "Method": "RemoverExercicio",
-    "RelativePath": "api/Listas/{exercicioId}",
-    "HttpMethod": "DELETE",
-    "IsController": true,
-    "Order": 0,
-    "Parameters": [
-      {
-        "Name": "exercicioId",
+        "Name": "playlistId",
         "Type": "System.Int32",
         "IsRequired": true
       },
@@ -286,12 +355,85 @@
   },
   {
     "ContainingType": "Fisio_Solutions_API.Controllers.ListasController",
-    "Method": "RemoverExercicio",
-    "RelativePath": "api/Listas/itens/{exercicioId}",
+    "Method": "AtualizarPlaylist",
+    "RelativePath": "api/Listas/{playlistId}",
+    "HttpMethod": "PUT",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "playlistId",
+        "Type": "System.Int32",
+        "IsRequired": true
+      },
+      {
+        "Name": "request",
+        "Type": "Fisio_Solutions_API.DTOs.AtualizarPlaylistRequest",
+        "IsRequired": true
+      },
+      {
+        "Name": "usuarioId",
+        "Type": "System.Nullable\u00601[[System.Int32, System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]",
+        "IsRequired": false
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "Fisio_Solutions_API.Controllers.ListasController",
+    "Method": "DeletarPlaylist",
+    "RelativePath": "api/Listas/{playlistId}",
     "HttpMethod": "DELETE",
     "IsController": true,
     "Order": 0,
     "Parameters": [
+      {
+        "Name": "playlistId",
+        "Type": "System.Int32",
+        "IsRequired": true
+      },
+      {
+        "Name": "usuarioId",
+        "Type": "System.Nullable\u00601[[System.Int32, System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]",
+        "IsRequired": false
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "Fisio_Solutions_API.Controllers.ListasController",
+    "Method": "AdicionarExercicioNaPlaylist",
+    "RelativePath": "api/Listas/{playlistId}/itens",
+    "HttpMethod": "POST",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "playlistId",
+        "Type": "System.Int32",
+        "IsRequired": true
+      },
+      {
+        "Name": "request",
+        "Type": "Fisio_Solutions_API.DTOs.AdicionarItemListaRequest",
+        "IsRequired": true
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "Fisio_Solutions_API.Controllers.ListasController",
+    "Method": "RemoverExercicioDaPlaylist",
+    "RelativePath": "api/Listas/{playlistId}/itens/{exercicioId}",
+    "HttpMethod": "DELETE",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "playlistId",
+        "Type": "System.Int32",
+        "IsRequired": true
+      },
       {
         "Name": "exercicioId",
         "Type": "System.Int32",
@@ -308,8 +450,61 @@
   {
     "ContainingType": "Fisio_Solutions_API.Controllers.ListasController",
     "Method": "DesfazerUltimaAlteracao",
-    "RelativePath": "api/Listas/undo",
+    "RelativePath": "api/Listas/{playlistId}/undo",
     "HttpMethod": "POST",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "playlistId",
+        "Type": "System.Int32",
+        "IsRequired": true
+      },
+      {
+        "Name": "usuarioId",
+        "Type": "System.Nullable\u00601[[System.Int32, System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]",
+        "IsRequired": false
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "Fisio_Solutions_API.Controllers.ListasController",
+    "Method": "CriarPlaylist",
+    "RelativePath": "api/Listas/criar",
+    "HttpMethod": "POST",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "request",
+        "Type": "Fisio_Solutions_API.DTOs.CriarPlaylistRequest",
+        "IsRequired": true
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "Fisio_Solutions_API.Controllers.ListasController",
+    "Method": "CriarPlaylist",
+    "RelativePath": "api/Listas/playlist",
+    "HttpMethod": "POST",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "request",
+        "Type": "Fisio_Solutions_API.DTOs.CriarPlaylistRequest",
+        "IsRequired": true
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "Fisio_Solutions_API.Controllers.ListasController",
+    "Method": "GetPlaylists",
+    "RelativePath": "api/playlists",
+    "HttpMethod": "GET",
     "IsController": true,
     "Order": 0,
     "Parameters": [
@@ -317,6 +512,190 @@
         "Name": "usuarioId",
         "Type": "System.Nullable\u00601[[System.Int32, System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]",
         "IsRequired": false
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "Fisio_Solutions_API.Controllers.ListasController",
+    "Method": "AdicionarExercicio",
+    "RelativePath": "api/playlists",
+    "HttpMethod": "POST",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "request",
+        "Type": "Fisio_Solutions_API.DTOs.AdicionarItemListaRequest",
+        "IsRequired": true
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "Fisio_Solutions_API.Controllers.ListasController",
+    "Method": "GetPlaylistById",
+    "RelativePath": "api/playlists/{playlistId}",
+    "HttpMethod": "GET",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "playlistId",
+        "Type": "System.Int32",
+        "IsRequired": true
+      },
+      {
+        "Name": "usuarioId",
+        "Type": "System.Nullable\u00601[[System.Int32, System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]",
+        "IsRequired": false
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "Fisio_Solutions_API.Controllers.ListasController",
+    "Method": "AtualizarPlaylist",
+    "RelativePath": "api/playlists/{playlistId}",
+    "HttpMethod": "PUT",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "playlistId",
+        "Type": "System.Int32",
+        "IsRequired": true
+      },
+      {
+        "Name": "request",
+        "Type": "Fisio_Solutions_API.DTOs.AtualizarPlaylistRequest",
+        "IsRequired": true
+      },
+      {
+        "Name": "usuarioId",
+        "Type": "System.Nullable\u00601[[System.Int32, System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]",
+        "IsRequired": false
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "Fisio_Solutions_API.Controllers.ListasController",
+    "Method": "DeletarPlaylist",
+    "RelativePath": "api/playlists/{playlistId}",
+    "HttpMethod": "DELETE",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "playlistId",
+        "Type": "System.Int32",
+        "IsRequired": true
+      },
+      {
+        "Name": "usuarioId",
+        "Type": "System.Nullable\u00601[[System.Int32, System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]",
+        "IsRequired": false
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "Fisio_Solutions_API.Controllers.ListasController",
+    "Method": "AdicionarExercicioNaPlaylist",
+    "RelativePath": "api/playlists/{playlistId}/itens",
+    "HttpMethod": "POST",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "playlistId",
+        "Type": "System.Int32",
+        "IsRequired": true
+      },
+      {
+        "Name": "request",
+        "Type": "Fisio_Solutions_API.DTOs.AdicionarItemListaRequest",
+        "IsRequired": true
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "Fisio_Solutions_API.Controllers.ListasController",
+    "Method": "RemoverExercicioDaPlaylist",
+    "RelativePath": "api/playlists/{playlistId}/itens/{exercicioId}",
+    "HttpMethod": "DELETE",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "playlistId",
+        "Type": "System.Int32",
+        "IsRequired": true
+      },
+      {
+        "Name": "exercicioId",
+        "Type": "System.Int32",
+        "IsRequired": true
+      },
+      {
+        "Name": "usuarioId",
+        "Type": "System.Nullable\u00601[[System.Int32, System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]",
+        "IsRequired": false
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "Fisio_Solutions_API.Controllers.ListasController",
+    "Method": "DesfazerUltimaAlteracao",
+    "RelativePath": "api/playlists/{playlistId}/undo",
+    "HttpMethod": "POST",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "playlistId",
+        "Type": "System.Int32",
+        "IsRequired": true
+      },
+      {
+        "Name": "usuarioId",
+        "Type": "System.Nullable\u00601[[System.Int32, System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]",
+        "IsRequired": false
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "Fisio_Solutions_API.Controllers.ListasController",
+    "Method": "CriarPlaylist",
+    "RelativePath": "api/playlists/criar",
+    "HttpMethod": "POST",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "request",
+        "Type": "Fisio_Solutions_API.DTOs.CriarPlaylistRequest",
+        "IsRequired": true
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "Fisio_Solutions_API.Controllers.ListasController",
+    "Method": "CriarPlaylist",
+    "RelativePath": "api/playlists/playlist",
+    "HttpMethod": "POST",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "request",
+        "Type": "Fisio_Solutions_API.DTOs.CriarPlaylistRequest",
+        "IsRequired": true
       }
     ],
     "ReturnTypes": []

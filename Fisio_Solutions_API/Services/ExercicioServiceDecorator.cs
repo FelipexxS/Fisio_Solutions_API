@@ -24,6 +24,11 @@ namespace Fisio_Solutions_API.Services
         {
             return _inner.GetByIdAsync(id, usuarioId);
         }
+
+        public virtual void InvalidateCache()
+        {
+            _inner.InvalidateCache();
+        }
     }
 }
 

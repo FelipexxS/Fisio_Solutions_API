@@ -62,6 +62,7 @@ namespace Fisio_Solutions_API.DTOs
         public string BirthDate { get; set; } = string.Empty;
         public string Email { get; set; } = string.Empty;
         public string Profession { get; set; } = string.Empty;
+        public string Role { get; set; } = "cliente";
     }
 
     public class AuthResponse

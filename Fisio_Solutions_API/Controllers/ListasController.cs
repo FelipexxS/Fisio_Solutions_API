@@ -10,6 +10,7 @@ namespace Fisio_Solutions_API.Controllers
 {
     [ApiController]
     [Route("api/[controller]")]
+    [Route("api/playlists")]
     public class ListasController : ControllerBase
     {
         private readonly AppDbContext _context;
@@ -22,8 +23,196 @@ namespace Fisio_Solutions_API.Controllers
         }
 
         /// <summary>
-        /// Endpoint POST /api/listas para associar novos exercícios à lista do usuário.
-        /// Cria a lista caso o usuário ainda não possua uma, ou adiciona à lista existente.
+        /// Lista todas as playlists de exercícios do usuário (0 ou muitas).
+        /// GET /api/listas?usuarioId=1
+        /// </summary>
+        [HttpGet]
+        public async Task<IActionResult> GetPlaylists([FromQuery] int? usuarioId)
+        {
+            var userId = await ResolveUserIdAsync(usuarioId);
+            if (!userId.HasValue)
+            {
+                return Ok(new List<ListaUsuarioDto>());
+            }
+
+            var playlists = await _context.ListasExercicios
+                .Include(l => l.Itens)
+                    .ThenInclude(i => i.Exercicio)
+                .Where(l => l.UsuarioId == userId.Value)
+                .OrderBy(l => l.Id)
+                .ToListAsync();
+
+            var dtos = playlists.Select(MapPlaylistToDto).ToList();
+            return Ok(dtos);
+        }
+
+        /// <summary>
+        /// Obtém os detalhes e exercícios de uma playlist específica.
+        /// GET /api/listas/{playlistId}
+        /// </summary>
+        [HttpGet("{playlistId:int}")]
+        public async Task<IActionResult> GetPlaylistById(int playlistId, [FromQuery] int? usuarioId)
+        {
+            var playlist = await _context.ListasExercicios
+                .Include(l => l.Itens)
+                    .ThenInclude(i => i.Exercicio)
+                .FirstOrDefaultAsync(l => l.Id == playlistId);
+
+            if (playlist == null)
+            {
+                return NotFound(new { message = "Playlist não encontrada." });
+            }
+
+            var userId = usuarioId ?? GetUserIdFromClaims();
+            if (userId.HasValue && playlist.UsuarioId != userId.Value)
+            {
+                return Forbid();
+            }
+
+            return Ok(MapPlaylistToDto(playlist));
+        }
+
+        /// <summary>
+        /// Cria uma nova playlist de exercícios para o usuário (podendo opcionalmente já salvar um exercício inicial).
+        /// POST /api/listas/playlist
+        /// </summary>
+        [HttpPost("playlist")]
+        [HttpPost("criar")]
+        public async Task<IActionResult> CriarPlaylist([FromBody] CriarPlaylistRequest request)
+        {
+            if (!ModelState.IsValid)
+            {
+                return BadRequest(ModelState);
+            }
+
+            var userId = await ResolveOrCreateDemoUserIdAsync(request.UsuarioId);
+
+            var novaPlaylist = new ListaExercicios
+            {
+                UsuarioId = userId,
+                NomeLista = request.NomeLista.Trim(),
+                Categoria = string.IsNullOrWhiteSpace(request.Categoria) ? null : request.Categoria.Trim(),
+                CreatedAt = DateTime.UtcNow
+            };
+
+            _context.ListasExercicios.Add(novaPlaylist);
+            await _context.SaveChangesAsync();
+
+            if (request.ExercicioInicialId.HasValue && request.ExercicioInicialId.Value > 0)
+            {
+                var exercicio = await _context.Exercicios.FindAsync(request.ExercicioInicialId.Value);
+                if (exercicio != null && exercicio.Ativo)
+                {
+                    var itemInicial = new ListaExercicioItem
+                    {
+                        ListaId = novaPlaylist.Id,
+                        ExercicioId = exercicio.Id,
+                        OrdemPosicao = 1
+                    };
+                    _context.ListaExercicioItens.Add(itemInicial);
+                    await _context.SaveChangesAsync();
+                }
+            }
+
+            var recarregada = await _context.ListasExercicios
+                .Include(l => l.Itens)
+                    .ThenInclude(i => i.Exercicio)
+                .FirstAsync(l => l.Id == novaPlaylist.Id);
+
+            return CreatedAtAction(
+                nameof(GetPlaylistById),
+                new { playlistId = novaPlaylist.Id, usuarioId = userId },
+                MapPlaylistToDto(recarregada));
+        }
+
+        /// <summary>
+        /// Edita os dados (nome/categoria) de uma playlist existente.
+        /// PUT /api/listas/{playlistId}
+        /// </summary>
+        [HttpPut("{playlistId:int}")]
+        public async Task<IActionResult> AtualizarPlaylist(
+            int playlistId,
+            [FromBody] AtualizarPlaylistRequest request,
+            [FromQuery] int? usuarioId)
+        {
+            if (!ModelState.IsValid)
+            {
+                return BadRequest(ModelState);
+            }
+
+            var playlist = await _context.ListasExercicios
+                .Include(l => l.Itens)
+                    .ThenInclude(i => i.Exercicio)
+                .FirstOrDefaultAsync(l => l.Id == playlistId);
+
+            if (playlist == null)
+            {
+                return NotFound(new { message = "Playlist não encontrada." });
+            }
+
+            var userId = usuarioId ?? GetUserIdFromClaims();
+            if (userId.HasValue && playlist.UsuarioId != userId.Value)
+            {
+                return Forbid();
+            }
+
+            _caretaker.SaveState(playlist.UsuarioId, playlist.Id, playlist.SaveToMemento());
+
+            playlist.NomeLista = request.NomeLista.Trim();
+            if (request.Categoria != null)
+            {
+                playlist.Categoria = string.IsNullOrWhiteSpace(request.Categoria) ? null : request.Categoria.Trim();
+            }
+
+            await _context.SaveChangesAsync();
+
+            return Ok(MapPlaylistToDto(playlist));
+        }
+
+        /// <summary>
+        /// Exclui uma playlist do usuário (e remove seus itens em cascata).
+        /// DELETE /api/listas/{playlistId}
+        /// </summary>
+        [HttpDelete("{playlistId:int}")]
+        public async Task<IActionResult> DeletarPlaylist(int playlistId, [FromQuery] int? usuarioId)
+        {
+            var playlist = await _context.ListasExercicios.FindAsync(playlistId);
+            if (playlist == null)
+            {
+                return NotFound(new { message = "Playlist não encontrada." });
+            }
+
+            var userId = usuarioId ?? GetUserIdFromClaims();
+            if (userId.HasValue && playlist.UsuarioId != userId.Value)
+            {
+                return Forbid();
+            }
+
+            _context.ListasExercicios.Remove(playlist);
+            await _context.SaveChangesAsync();
+
+            return Ok(new
+            {
+                message = "Playlist excluída com sucesso.",
+                playlistId = playlistId
+            });
+        }
+
+        /// <summary>
+        /// Adiciona um exercício a uma playlist específica escolhida pelo usuário (via rota).
+        /// POST /api/listas/{playlistId}/itens
+        /// </summary>
+        [HttpPost("{playlistId:int}/itens")]
+        public async Task<IActionResult> AdicionarExercicioNaPlaylist(
+            int playlistId,
+            [FromBody] AdicionarItemListaRequest request)
+        {
+            request.PlaylistId = playlistId;
+            return await AdicionarExercicio(request);
+        }
+
+        /// <summary>
+        /// Endpoint POST /api/listas para associar um exercício a uma playlist específica (requer PlaylistId).
         /// </summary>
         [HttpPost]
         public async Task<IActionResult> AdicionarExercicio([FromBody] AdicionarItemListaRequest request)
@@ -33,74 +222,53 @@ namespace Fisio_Solutions_API.Controllers
                 return BadRequest(ModelState);
             }
 
-            var userId = request.UsuarioId ?? GetUserIdFromClaims();
-            if (!userId.HasValue)
+            if (!request.PlaylistId.HasValue || request.PlaylistId.Value <= 0)
             {
-                // Fallback para primeiro usuário ou usuário padrão de demonstração
-                var firstUser = await _context.Users.FirstOrDefaultAsync();
-                if (firstUser == null)
-                {
-                    firstUser = new User
-                    {
-                        FullName = "Paciente Demonstração",
-                        Email = "paciente@fisiosolutions.com",
-                        Profession = "Paciente",
-                        BirthDate = "01/01/1990",
-                        PasswordHash = "demo",
-                        PasswordSalt = "demo"
-                    };
-                    _context.Users.Add(firstUser);
-                    await _context.SaveChangesAsync();
-                }
-                userId = firstUser.Id;
+                return BadRequest(new { message = "É obrigatório informar o 'playlistId' para salvar o exercício." });
             }
 
-            // Verifica se o exercício existe
             var exercicio = await _context.Exercicios.FindAsync(request.ExercicioId);
             if (exercicio == null || !exercicio.Ativo)
             {
                 return NotFound(new { message = "Exercício não encontrado." });
             }
 
-            // Obtém ou cria a lista do usuário (relação: usuário possui uma lista de exercícios)
-            var lista = await _context.ListasExercicios
+            var playlist = await _context.ListasExercicios
                 .Include(l => l.Itens)
-                .FirstOrDefaultAsync(l => l.UsuarioId == userId.Value);
+                .FirstOrDefaultAsync(l => l.Id == request.PlaylistId.Value);
 
-            if (lista == null)
+            if (playlist == null)
             {
-                lista = new ListaExercicios
-                {
-                    UsuarioId = userId.Value,
-                    NomeLista = request.NomeLista ?? "Minhas Listas de Exercícios",
-                    Categoria = request.Categoria,
-                    CreatedAt = DateTime.UtcNow
-                };
-                _context.ListasExercicios.Add(lista);
-                await _context.SaveChangesAsync();
+                return NotFound(new { message = "Playlist selecionada não encontrada." });
             }
 
-            // Verifica se o exercício já está associado à lista
-            var itemExistente = lista.Itens.FirstOrDefault(i => i.ExercicioId == request.ExercicioId);
+            var userId = request.UsuarioId ?? GetUserIdFromClaims();
+            if (userId.HasValue && playlist.UsuarioId != userId.Value)
+            {
+                return Forbid();
+            }
+
+            var itemExistente = playlist.Itens.FirstOrDefault(i => i.ExercicioId == request.ExercicioId);
             if (itemExistente != null)
             {
                 return Ok(new
                 {
-                    message = "Exercício já está salvo na lista do usuário.",
-                    listaId = lista.Id,
+                    message = "Exercício já está salvo nesta playlist.",
+                    playlistId = playlist.Id,
                     exercicioId = request.ExercicioId,
-                    totalSalvos = lista.Itens.Count
+                    totalSalvos = playlist.Itens.Count
                 });
             }
 
-            // Salva snapshot (Memento) do estado atual da lista antes de adicionar o novo item
-            _caretaker.SaveState(userId.Value, lista.SaveToMemento());
+            _caretaker.SaveState(playlist.UsuarioId, playlist.Id, playlist.SaveToMemento());
 
-            // Cria o novo item na lista na próxima posição ordinal
-            var proximaPosicao = lista.Itens.Count + 1;
+            var proximaPosicao = playlist.Itens.Count == 0
+                ? 1
+                : playlist.Itens.Max(i => i.OrdemPosicao) + 1;
+
             var novoItem = new ListaExercicioItem
             {
-                ListaId = lista.Id,
+                ListaId = playlist.Id,
                 ExercicioId = request.ExercicioId,
                 OrdemPosicao = proximaPosicao
             };
@@ -108,56 +276,124 @@ namespace Fisio_Solutions_API.Controllers
             _context.ListaExercicioItens.Add(novoItem);
             await _context.SaveChangesAsync();
 
-            var totalSalvos = await _context.ListaExercicioItens.CountAsync(i => i.ListaId == lista.Id);
+            var totalSalvos = await _context.ListaExercicioItens.CountAsync(i => i.ListaId == playlist.Id);
 
-            return CreatedAtAction(nameof(GetMinhaLista), new { usuarioId = userId.Value }, new
+            return CreatedAtAction(
+                nameof(GetPlaylistById),
+                new { playlistId = playlist.Id, usuarioId = playlist.UsuarioId },
+                new
+                {
+                    message = "Exercício adicionado à playlist com sucesso.",
+                    playlistId = playlist.Id,
+                    exercicioId = request.ExercicioId,
+                    totalSalvos = totalSalvos
+                });
+        }
+
+        /// <summary>
+        /// Remove um exercício de uma playlist específica do usuário.
+        /// DELETE /api/listas/{playlistId}/itens/{exercicioId}
+        /// </summary>
+        [HttpDelete("{playlistId:int}/itens/{exercicioId:int}")]
+        public async Task<IActionResult> RemoverExercicioDaPlaylist(
+            int playlistId,
+            int exercicioId,
+            [FromQuery] int? usuarioId)
+        {
+            var playlist = await _context.ListasExercicios
+                .Include(l => l.Itens)
+                .FirstOrDefaultAsync(l => l.Id == playlistId);
+
+            if (playlist == null)
             {
-                message = "Exercício associado com sucesso à lista do usuário.",
-                listaId = lista.Id,
-                exercicioId = request.ExercicioId,
-                totalSalvos = totalSalvos
+                return NotFound(new { message = "Playlist não encontrada." });
+            }
+
+            var userId = usuarioId ?? GetUserIdFromClaims();
+            if (userId.HasValue && playlist.UsuarioId != userId.Value)
+            {
+                return Forbid();
+            }
+
+            var item = playlist.Itens.FirstOrDefault(i => i.ExercicioId == exercicioId);
+            if (item == null)
+            {
+                return NotFound(new { message = "Exercício não encontrado nesta playlist." });
+            }
+
+            _caretaker.SaveState(playlist.UsuarioId, playlist.Id, playlist.SaveToMemento());
+
+            _context.ListaExercicioItens.Remove(item);
+            await _context.SaveChangesAsync();
+
+            // Reordena as posições restantes sequencialmente
+            var restantes = await _context.ListaExercicioItens
+                .Where(i => i.ListaId == playlist.Id)
+                .OrderBy(i => i.OrdemPosicao)
+                .ToListAsync();
+
+            for (var idx = 0; idx < restantes.Count; idx++)
+            {
+                restantes[idx].OrdemPosicao = idx + 1;
+            }
+
+            if (restantes.Count > 0)
+            {
+                await _context.SaveChangesAsync();
+            }
+
+            return Ok(new
+            {
+                message = "Exercício removido da playlist com sucesso.",
+                playlistId = playlist.Id,
+                exercicioId = exercicioId,
+                totalRestantes = restantes.Count
             });
         }
 
         /// <summary>
-        /// Obtém a lista de exercícios do usuário logado ou especificado com todos os itens salvos.
+        /// Desfaz a última alteração realizada em uma playlist específica utilizando o padrão Memento (GoF).
+        /// POST /api/listas/{playlistId}/undo
         /// </summary>
-        [HttpGet]
-        public async Task<IActionResult> GetMinhaLista([FromQuery] int? usuarioId)
+        [HttpPost("{playlistId:int}/undo")]
+        public async Task<IActionResult> DesfazerUltimaAlteracao(int playlistId, [FromQuery] int? usuarioId)
         {
-            var userId = usuarioId ?? GetUserIdFromClaims();
-            if (!userId.HasValue)
-            {
-                var firstUser = await _context.Users.FirstOrDefaultAsync();
-                userId = firstUser?.Id;
-            }
-
-            if (!userId.HasValue)
-            {
-                return Ok(new ListaUsuarioDto
-                {
-                    NomeLista = "Minhas Listas de Exercícios",
-                    TotalExercicios = 0,
-                    Exercicios = new List<ExercicioDto>()
-                });
-            }
-
-            var lista = await _context.ListasExercicios
+            var playlist = await _context.ListasExercicios
                 .Include(l => l.Itens)
-                    .ThenInclude(i => i.Exercicio)
-                .FirstOrDefaultAsync(l => l.UsuarioId == userId.Value);
+                .FirstOrDefaultAsync(l => l.Id == playlistId);
 
-            if (lista == null)
+            if (playlist == null)
             {
-                return Ok(new ListaUsuarioDto
-                {
-                    UsuarioId = userId.Value,
-                    NomeLista = "Minhas Listas de Exercícios",
-                    TotalExercicios = 0,
-                    Exercicios = new List<ExercicioDto>()
-                });
+                return NotFound(new { message = "Playlist não encontrada." });
             }
 
+            var userId = usuarioId ?? GetUserIdFromClaims();
+            if (userId.HasValue && playlist.UsuarioId != userId.Value)
+            {
+                return Forbid();
+            }
+
+            var memento = _caretaker.PopState(playlist.UsuarioId, playlist.Id);
+            if (memento == null)
+            {
+                return BadRequest(new { message = "Não há alterações anteriores para desfazer nesta playlist." });
+            }
+
+            playlist.RestoreFromMemento(memento);
+            await _context.SaveChangesAsync();
+
+            return Ok(new
+            {
+                message = "Última alteração desfeita com sucesso.",
+                playlistId = playlist.Id,
+                nomeLista = playlist.NomeLista,
+                totalSalvos = playlist.Itens.Count,
+                restoredSnapshotFrom = memento.SavedAt
+            });
+        }
+
+        private static ListaUsuarioDto MapPlaylistToDto(ListaExercicios lista)
+        {
             var itensOrdenados = lista.Itens
                 .OrderBy(i => i.OrdemPosicao)
                 .Where(i => i.Exercicio != null && i.Exercicio.Ativo)
@@ -174,10 +410,11 @@ namespace Fisio_Solutions_API.Controllers
                     DuracaoSegundos = i.Exercicio.DuracaoSegundos,
                     Ativo = i.Exercicio.Ativo,
                     IsSaved = true,
-                    OrdemPosicao = i.OrdemPosicao
+                    OrdemPosicao = i.OrdemPosicao,
+                    PlaylistIds = new List<int> { lista.Id }
                 }).ToList();
 
-            var dto = new ListaUsuarioDto
+            return new ListaUsuarioDto
             {
                 Id = lista.Id,
                 UsuarioId = lista.UsuarioId,
@@ -187,106 +424,49 @@ namespace Fisio_Solutions_API.Controllers
                 TotalExercicios = itensOrdenados.Count,
                 Exercicios = itensOrdenados
             };
-
-            return Ok(dto);
         }
 
-        /// <summary>
-        /// Remove um exercício da lista do usuário ("Deletar" / "Remover").
-        /// </summary>
-        [HttpDelete("itens/{exercicioId}")]
-        [HttpDelete("{exercicioId}")]
-        public async Task<IActionResult> RemoverExercicio(int exercicioId, [FromQuery] int? usuarioId)
+        private async Task<int?> ResolveUserIdAsync(int? queryUserId)
         {
-            var userId = usuarioId ?? GetUserIdFromClaims();
-            if (!userId.HasValue)
+            var userId = queryUserId ?? GetUserIdFromClaims();
+            if (userId.HasValue)
             {
-                var firstUser = await _context.Users.FirstOrDefaultAsync();
-                userId = firstUser?.Id;
+                return userId.Value;
             }
 
-            if (!userId.HasValue)
-            {
-                return NotFound(new { message = "Lista não encontrada para o usuário." });
-            }
-
-            var lista = await _context.ListasExercicios
-                .Include(l => l.Itens)
-                .FirstOrDefaultAsync(l => l.UsuarioId == userId.Value);
-
-            if (lista == null)
-            {
-                return NotFound(new { message = "Lista não encontrada." });
-            }
-
-            var item = lista.Itens.FirstOrDefault(i => i.ExercicioId == exercicioId);
-            if (item == null)
-            {
-                return NotFound(new { message = "Exercício não encontrado na lista." });
-            }
-
-            // Salva snapshot (Memento) do estado atual da lista antes de remover o exercício
-            _caretaker.SaveState(userId.Value, lista.SaveToMemento());
-
-            _context.ListaExercicioItens.Remove(item);
-            await _context.SaveChangesAsync();
-
-            var totalRestantes = await _context.ListaExercicioItens.CountAsync(i => i.ListaId == lista.Id);
-
-            return Ok(new
-            {
-                message = "Exercício removido da lista com sucesso.",
-                exercicioId = exercicioId,
-                totalRestantes = totalRestantes
-            });
+            var firstClient = await _context.Users
+                .FirstOrDefaultAsync(u => u.Role == UserRoles.Cliente);
+            return firstClient?.Id;
         }
 
-        /// <summary>
-        /// Desfaz a última alteração (adição ou remoção de exercício) realizada na lista do usuário
-        /// utilizando o padrão comportamental Memento (GoF).
-        /// POST /api/Listas/undo
-        /// </summary>
-        [HttpPost("undo")]
-        public async Task<IActionResult> DesfazerUltimaAlteracao([FromQuery] int? usuarioId)
+        private async Task<int> ResolveOrCreateDemoUserIdAsync(int? requestUserId)
         {
-            var userId = usuarioId ?? GetUserIdFromClaims();
-            if (!userId.HasValue)
+            var userId = requestUserId ?? GetUserIdFromClaims();
+            if (userId.HasValue)
             {
-                var firstUser = await _context.Users.FirstOrDefaultAsync();
-                userId = firstUser?.Id;
+                return userId.Value;
             }
 
-            if (!userId.HasValue)
+            var firstClient = await _context.Users
+                .FirstOrDefaultAsync(u => u.Role == UserRoles.Cliente);
+
+            if (firstClient == null)
             {
-                return NotFound(new { message = "Lista não encontrada para o usuário." });
+                firstClient = new User
+                {
+                    FullName = "Paciente Demonstração",
+                    Email = "paciente@fisiosolutions.com",
+                    Profession = "Paciente",
+                    Role = UserRoles.Cliente,
+                    BirthDate = "01/01/1990",
+                    PasswordHash = "demo",
+                    PasswordSalt = "demo"
+                };
+                _context.Users.Add(firstClient);
+                await _context.SaveChangesAsync();
             }
 
-            var lista = await _context.ListasExercicios
-                .Include(l => l.Itens)
-                .FirstOrDefaultAsync(l => l.UsuarioId == userId.Value);
-
-            if (lista == null)
-            {
-                return NotFound(new { message = "Lista não encontrada." });
-            }
-
-            var memento = _caretaker.PopState(userId.Value);
-            if (memento == null)
-            {
-                return BadRequest(new { message = "Não há alterações anteriores para desfazer na lista." });
-            }
-
-            // Originator restaura seu estado interno a partir do Memento
-            lista.RestoreFromMemento(memento);
-            await _context.SaveChangesAsync();
-
-            return Ok(new
-            {
-                message = "Última alteração desfeita com sucesso.",
-                listaId = lista.Id,
-                totalSalvos = lista.Itens.Count,
-                restoredSnapshotFrom = memento.SavedAt
-            });
+            return firstClient.Id;
         }
 
         private int? GetUserIdFromClaims()
@@ -298,4 +478,3 @@ namespace Fisio_Solutions_API.Controllers
         }
     }
 }
-

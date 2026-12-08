@@ -11,11 +11,24 @@ namespace Fisio_Solutions_API.Services
     {
         private readonly IMemoryCache _cache;
         private static readonly TimeSpan CacheDuration = TimeSpan.FromMinutes(10);
+        private const string VersionCacheKey = "exercicios:cache_version";
 
         public CachedExercicioServiceDecorator(IExercicioService inner, IMemoryCache cache)
             : base(inner)
         {
             _cache = cache;
+        }
+
+        private int GetCurrentVersion()
+        {
+            return _cache.TryGetValue(VersionCacheKey, out int version) ? version : 1;
+        }
+
+        public override void InvalidateCache()
+        {
+            var nextVersion = GetCurrentVersion() + 1;
+            _cache.Set(VersionCacheKey, nextVersion, TimeSpan.FromHours(24));
+            base.InvalidateCache();
         }
 
         public override async Task<List<ExercicioDto>> GetAllAsync(string? regiaoCorpo, int? usuarioId)
@@ -24,7 +37,8 @@ namespace Fisio_Solutions_API.Services
                 ? "all"
                 : regiaoCorpo.Trim().ToLowerInvariant();
 
-            var cacheKey = $"exercicios:list:{normalizedRegion}";
+            var version = GetCurrentVersion();
+            var cacheKey = $"exercicios:v{version}:list:{normalizedRegion}";
 
             var cachedList = await _cache.GetOrCreateAsync(cacheKey, async entry =>
             {
@@ -38,7 +52,8 @@ namespace Fisio_Solutions_API.Services
 
         public override async Task<ExercicioDto?> GetByIdAsync(int id, int? usuarioId)
         {
-            var cacheKey = $"exercicios:id:{id}";
+            var version = GetCurrentVersion();
+            var cacheKey = $"exercicios:v{version}:id:{id}";
 
             var cachedItem = await _cache.GetOrCreateAsync(cacheKey, async entry =>
             {
@@ -64,7 +79,8 @@ namespace Fisio_Solutions_API.Services
                 DuracaoSegundos = source.DuracaoSegundos,
                 Ativo = source.Ativo,
                 IsSaved = source.IsSaved,
-                OrdemPosicao = source.OrdemPosicao
+                OrdemPosicao = source.OrdemPosicao,
+                PlaylistIds = new List<int>(source.PlaylistIds)
             };
         }
     }

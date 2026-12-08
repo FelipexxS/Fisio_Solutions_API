@@ -6,7 +6,7 @@ namespace Fisio_Solutions_API.Services
 {
     /// <summary>
     /// ConcreteDecorator B (GoF Decorator): Enriquece os DTOs de exercícios indicando
-    /// se cada exercício está salvo na lista personalizada do usuário (IsSaved).
+    /// se cada exercício está salvo em alguma playlist personalizada do usuário (IsSaved e PlaylistIds).
     /// </summary>
     public class UserSavedExercicioDecorator : ExercicioServiceDecorator
     {
@@ -27,20 +27,40 @@ namespace Fisio_Solutions_API.Services
                 return exercicios;
             }
 
-            var savedExerciseIds = new HashSet<int>();
-
-            var userList = await _context.ListasExercicios
+            var userPlaylists = await _context.ListasExercicios
                 .Include(l => l.Itens)
-                .FirstOrDefaultAsync(l => l.UsuarioId == usuarioId.Value);
+                .Where(l => l.UsuarioId == usuarioId.Value)
+                .ToListAsync();
 
-            if (userList != null)
+            var exerciseToPlaylistIds = new Dictionary<int, List<int>>();
+            foreach (var playlist in userPlaylists)
             {
-                savedExerciseIds = userList.Itens.Select(i => i.ExercicioId).ToHashSet();
+                foreach (var item in playlist.Itens)
+                {
+                    if (!exerciseToPlaylistIds.TryGetValue(item.ExercicioId, out var listIds))
+                    {
+                        listIds = new List<int>();
+                        exerciseToPlaylistIds[item.ExercicioId] = listIds;
+                    }
+                    if (!listIds.Contains(playlist.Id))
+                    {
+                        listIds.Add(playlist.Id);
+                    }
+                }
             }
 
             foreach (var exercicio in exercicios)
             {
-                exercicio.IsSaved = savedExerciseIds.Contains(exercicio.Id);
+                if (exerciseToPlaylistIds.TryGetValue(exercicio.Id, out var playlistIds))
+                {
+                    exercicio.IsSaved = playlistIds.Count > 0;
+                    exercicio.PlaylistIds = playlistIds;
+                }
+                else
+                {
+                    exercicio.IsSaved = false;
+                    exercicio.PlaylistIds = new List<int>();
+                }
             }
 
             return exercicios;
@@ -55,14 +75,13 @@ namespace Fisio_Solutions_API.Services
                 return exercicio;
             }
 
-            var userList = await _context.ListasExercicios
-                .Include(l => l.Itens)
-                .FirstOrDefaultAsync(l => l.UsuarioId == usuarioId.Value);
+            var playlistIds = await _context.ListasExercicios
+                .Where(l => l.UsuarioId == usuarioId.Value && l.Itens.Any(i => i.ExercicioId == id))
+                .Select(l => l.Id)
+                .ToListAsync();
 
-            if (userList != null)
-            {
-                exercicio.IsSaved = userList.Itens.Any(i => i.ExercicioId == id);
-            }
+            exercicio.IsSaved = playlistIds.Count > 0;
+            exercicio.PlaylistIds = playlistIds;
 
             return exercicio;
         }

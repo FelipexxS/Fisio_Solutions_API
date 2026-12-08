@@ -1,16 +1,91 @@
 @Fisio_Solutions_API_HostAddress = http://localhost:5002
+@AdminToken = COLE_AQUI_O_TOKEN_DO_ADMIN
 
-### Etapa 1: Busca Semântica / Recomendação de Exercícios por Linguagem Natural (IA)
-GET {{Fisio_Solutions_API_HostAddress}}/api/exercicios/recomendar?queixa=estou%20com%20formigamento%20no%20punho%20ao%20digitar&usuarioId=1
-Accept: application/json
-
-### Etapa 2: Dica de Ergonomia Personalizada para a Profissão do Usuário (IA - Rotina 24h)
-POST {{Fisio_Solutions_API_HostAddress}}/api/dicas-ergonomia/gerar-ia
+### 1. Login como Administrador (papel: admin)
+POST {{Fisio_Solutions_API_HostAddress}}/api/auth/login
 Content-Type: application/json
 
 {
-  "usuarioId": 1,
-  "profissao": "Analista de Desenvolvimento de Software"
+  "email": "admin@fisiosolutions.com",
+  "password": "Admin@123"
 }
 
-###
+### 2. Registro de Novo Cliente (cria automaticamente "Playlist para [Profissão]" via IA)
+POST {{Fisio_Solutions_API_HostAddress}}/api/auth/register
+Content-Type: application/json
+
+{
+  "fullName": "Maria Oliveira",
+  "birthDate": "15/05/1995",
+  "email": "maria.oliveira@email.com",
+  "profession": "Analista de Desenvolvimento de Software",
+  "password": "123456",
+  "confirmPassword": "123456"
+}
+
+### 3. Listar todas as Playlists de um Usuário (0 ou muitas)
+GET {{Fisio_Solutions_API_HostAddress}}/api/listas?usuarioId=2
+Accept: application/json
+
+### 4. Criar uma Nova Playlist (com exercício inicial opcional)
+POST {{Fisio_Solutions_API_HostAddress}}/api/listas/playlist
+Content-Type: application/json
+
+{
+  "usuarioId": 2,
+  "nomeLista": "Alongamentos da Manhã",
+  "exercicioInicialId": 1
+}
+
+### 5. Renomear Playlist
+PUT {{Fisio_Solutions_API_HostAddress}}/api/listas/1?usuarioId=2
+Content-Type: application/json
+
+{
+  "nomeLista": "Playlist para Desenvolvedora Mobile"
+}
+
+### 6. Adicionar Exercício a uma Playlist Específica (requer playlistId)
+POST {{Fisio_Solutions_API_HostAddress}}/api/listas/1/itens
+Content-Type: application/json
+
+{
+  "exercicioId": 6,
+  "usuarioId": 2
+}
+
+### 7. Remover Exercício de uma Playlist Específica
+DELETE {{Fisio_Solutions_API_HostAddress}}/api/listas/1/itens/6?usuarioId=2
+
+### 8. Deletar Playlist
+DELETE {{Fisio_Solutions_API_HostAddress}}/api/listas/2?usuarioId=2
+
+### 9. Busca Semântica / Recomendação de Exercícios por Queixa (IA)
+GET {{Fisio_Solutions_API_HostAddress}}/api/exercicios/recomendar?queixa=estou%20com%20formigamento%20no%20punho%20ao%20digitar&usuarioId=2
+Accept: application/json
+
+### 10. [ADMIN] Cadastrar Novo Exercício
+POST {{Fisio_Solutions_API_HostAddress}}/api/exercicios
+Authorization: Bearer {{AdminToken}}
+Content-Type: application/json
+
+{
+  "titulo": "Mobilidade Escapular Sentado",
+  "regiaoCorpo": "Coluna",
+  "objetivo": "alongamento",
+  "descricaoPassoAPasso": "Sentado ereto, junte as escápulas suavemente para trás por 5 segundos e relaxe. Repita 10 vezes.",
+  "videoUrl": "",
+  "repeticaoSugerida": "10 repetições",
+  "duracaoSegundos": 35
+}
+
+### 11. [ADMIN] Cadastrar Nova Dica de Ergonomia
+POST {{Fisio_Solutions_API_HostAddress}}/api/dicas-ergonomia
+Authorization: Bearer {{AdminToken}}
+Content-Type: application/json
+
+{
+  "titulo": "Uso de Suporte para Notebook",
+  "categoria": "Escritório",
+  "conteudo": "Elevar a tela do notebook com suporte externo e usar teclado/mouse separados evita flexão cervical contínua.\n\nOrientações práticas:\n1. Posicione o topo da tela na altura dos olhos.\n2. Utilize teclado e mouse externos na altura dos cotovelos.\n3. Faça pausas a cada 50 minutos."
+}

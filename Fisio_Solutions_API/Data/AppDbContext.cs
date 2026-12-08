@@ -28,6 +28,7 @@ namespace Fisio_Solutions_API.Data
                 entity.Property(u => u.FullName).IsRequired().HasMaxLength(200);
                 entity.Property(u => u.Profession).HasMaxLength(150);
                 entity.Property(u => u.BirthDate).HasMaxLength(20);
+                entity.Property(u => u.Role).IsRequired().HasMaxLength(30).HasDefaultValue(UserRoles.Cliente);
                 entity.Property(u => u.PasswordHash).IsRequired();
             });
 
@@ -48,7 +49,7 @@ namespace Fisio_Solutions_API.Data
                 entity.Property(l => l.NomeLista).IsRequired().HasMaxLength(150);
                 entity.Property(l => l.Categoria).HasMaxLength(50);
 
-                // Relacionamento com Usuário (um usuário pode ter apenas uma lista geral ou lista por usuário)
+                // Relacionamento 1:N com Usuário (um usuário pode ter 0 ou muitas playlists de exercícios)
                 entity.HasOne(l => l.Usuario)
                       .WithMany()
                       .HasForeignKey(l => l.UsuarioId)
@@ -78,6 +79,7 @@ namespace Fisio_Solutions_API.Data
                 entity.ToTable("Dicas_Ergonomia");
                 entity.HasKey(d => d.Id);
                 entity.Property(d => d.Titulo).IsRequired().HasMaxLength(250);
+                entity.Property(d => d.Categoria).IsRequired().HasMaxLength(100).HasDefaultValue(CategoriasErgonomia.Escritorio);
                 entity.Property(d => d.Conteudo).IsRequired();
                 entity.Property(d => d.ImagemIlustracaoUrl).HasMaxLength(300);
                 entity.Property(d => d.Ativo).HasDefaultValue(true);
