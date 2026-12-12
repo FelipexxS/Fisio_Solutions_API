@@ -14,7 +14,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("Fisio_Solutions_API")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+23c50d7980c7daec01d5e87bb5a8ac5dbe66b3d7")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+b90dbe2a2e25dc3207fa9f51e9bdfe919cb14554")]
 [assembly: System.Reflection.AssemblyProductAttribute("Fisio_Solutions_API")]
 [assembly: System.Reflection.AssemblyTitleAttribute("Fisio_Solutions_API")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

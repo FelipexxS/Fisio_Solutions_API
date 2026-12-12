@@ -2,8 +2,10 @@ using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.IdentityModel.Tokens;
+using OllamaSharp;
 using Fisio_Solutions_API.Data;
 using Fisio_Solutions_API.Services;
 
@@ -22,7 +24,12 @@ builder.Services.AddMemoryCache();
 builder.Services.AddScoped<IPasswordHasher, PasswordHasher>();
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<IListaExerciciosCaretaker, ListaExerciciosCaretaker>();
-builder.Services.AddHttpClient<IAiService, GeminiAiService>();
+// Add Local AI Service (Ollama + Gemma 3 via Microsoft.Extensions.AI / OllamaSharp)
+var ollamaEndpoint = builder.Configuration["Ollama:Endpoint"] ?? "http://localhost:11434";
+var ollamaModel = builder.Configuration["Ollama:Model"] ?? "gemma3:latest";
+builder.Services.AddSingleton<IChatClient>(_ =>
+    new OllamaApiClient(new Uri(ollamaEndpoint), ollamaModel));
+builder.Services.AddScoped<IAiService, OllamaAiService>();
 
 // Add ExercicioService with GoF Decorator Chain (ExercicioService -> CachedExercicioServiceDecorator -> UserSavedExercicioDecorator)
 builder.Services.AddScoped<ExercicioService>();

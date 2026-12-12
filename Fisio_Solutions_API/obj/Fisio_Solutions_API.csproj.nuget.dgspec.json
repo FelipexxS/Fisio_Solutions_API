@@ -67,6 +67,10 @@
             "Microsoft.OpenApi": {
               "target": "Package",
               "version": "[2.0.0, )"
+            },
+            "OllamaSharp": {
+              "target": "Package",
+              "version": "[5.5.2, )"
             }
           },
           "imports": [

@@ -1,17 +1,21 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Fisio_Solutions_API.DTOs;
 using Fisio_Solutions_API.Models;
+using Microsoft.Extensions.AI;
 
 namespace Fisio_Solutions_API.Services
 {
-    public class GeminiAiService : IAiService
+    /// <summary>
+    /// Serviço de IA local utilizando Ollama (Gemma 3) via Microsoft.Extensions.AI (IChatClient) + OllamaSharp,
+    /// sem dependência de serviços externos online, mantendo fallbacks determinísticos locais em caso de indisponibilidade.
+    /// </summary>
+    public class OllamaAiService : IAiService
     {
-        private readonly HttpClient _httpClient;
+        private readonly IChatClient _chatClient;
         private readonly IConfiguration _configuration;
-        private readonly ILogger<GeminiAiService> _logger;
+        private readonly ILogger<OllamaAiService> _logger;
 
         private static readonly JsonSerializerOptions JsonOptions = new()
         {
@@ -19,12 +23,12 @@ namespace Fisio_Solutions_API.Services
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase
         };
 
-        public GeminiAiService(
-            HttpClient httpClient,
+        public OllamaAiService(
+            IChatClient chatClient,
             IConfiguration configuration,
-            ILogger<GeminiAiService> logger)
+            ILogger<OllamaAiService> logger)
         {
-            _httpClient = httpClient;
+            _chatClient = chatClient;
             _configuration = configuration;
             _logger = logger;
         }
@@ -38,69 +42,48 @@ namespace Fisio_Solutions_API.Services
                 return new List<RecomendacaoIaResult>();
             }
 
-            var apiKey = _configuration["Gemini:ApiKey"]
-                      ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY");
-            var model = _configuration["Gemini:Model"] ?? "gemini-2.5-flash";
-
-            if (!string.IsNullOrWhiteSpace(apiKey))
+            try
             {
-                try
+                var catalogoResumo = catalogoExercicios.Select(e => new
                 {
-                    var catalogoResumo = catalogoExercicios.Select(e => new
-                    {
-                        e.Id,
-                        e.Titulo,
-                        e.RegiaoCorpo,
-                        e.Objetivo,
-                        e.DescricaoPassoAPasso
-                    });
+                    e.Id,
+                    e.Titulo,
+                    e.RegiaoCorpo,
+                    e.Objetivo,
+                    e.DescricaoPassoAPasso
+                });
 
-                    var prompt = $@"Você é um assistente especialista em fisioterapia e ergonomia.
-Analise a queixa ou necessidade informada pelo usuário e selecione de 1 a 4 exercícios do catálogo abaixo que melhor ajudam no alívio ou prevenção do problema relatado.
+                var systemPrompt = "Você é um assistente especialista em fisioterapia e ergonomia. Responda sempre em português do Brasil e apenas em JSON válido.";
+
+                var userPrompt = $@"Analise a queixa ou necessidade informada pelo usuário e selecione de 1 a 4 exercícios do catálogo abaixo que melhor ajudam no alívio ou prevenção do problema relatado.
 
 Queixa do usuário: ""{queixa}""
 
 Catálogo de exercícios disponíveis (JSON):
 {JsonSerializer.Serialize(catalogoResumo)}
 
-Retorne APENAS um array JSON válido (sem blocos markdown) no seguinte formato exato:
-[
-  {{
-    ""exercicioId"": 1,
-    ""motivoRecomendacao"": ""Explicação curta e direta (1 frase) do porquê este exercício ajuda na queixa informada.""
-  }}
-]";
+Retorne APENAS um objeto JSON válido (sem blocos markdown) no seguinte formato exato:
+{{
+  ""recomendacoes"": [
+    {{
+      ""exercicioId"": 1,
+      ""motivoRecomendacao"": ""Explicação curta e direta (1 frase) do porquê este exercício ajuda na queixa informada.""
+    }}
+  ]
+}}";
 
-                    var responseText = await CallGeminiJsonAsync(apiKey, model, prompt);
-                    if (!string.IsNullOrWhiteSpace(responseText))
-                    {
-                        var cleanedJson = CleanJsonBlock(responseText);
-                        var recomendacoes = JsonSerializer.Deserialize<List<RecomendacaoIaResult>>(cleanedJson, JsonOptions);
+                using var cts = CriarTimeoutCancellation(60);
+                var responseText = await ConsultarOllamaJsonAsync(systemPrompt, userPrompt, cts.Token);
+                var recomendacoes = ParseRecomendacoesJson(responseText, catalogoExercicios, maxItems: 4);
 
-                        if (recomendacoes != null && recomendacoes.Count > 0)
-                        {
-                            var validIds = catalogoExercicios.Select(e => e.Id).ToHashSet();
-                            var filtradas = recomendacoes
-                                .Where(r => validIds.Contains(r.ExercicioId))
-                                .GroupBy(r => r.ExercicioId)
-                                .Select(g => g.First())
-                                .ToList();
-
-                            if (filtradas.Count > 0)
-                            {
-                                return filtradas;
-                            }
-                        }
-                    }
-                }
-                catch (Exception ex)
+                if (recomendacoes.Count > 0)
                 {
-                    _logger.LogWarning(ex, "Falha ao consultar API do Gemini para recomendação de exercícios. Utilizando motor semântico local como fallback.");
+                    return recomendacoes;
                 }
             }
-            else
+            catch (Exception ex)
             {
-                _logger.LogInformation("Chave Gemini:ApiKey não configurada. Utilizando motor semântico local para recomendar exercícios.");
+                _logger.LogWarning(ex, "Falha ao consultar Ollama local para recomendação de exercícios por queixa. Utilizando motor semântico local como fallback.");
             }
 
             return RecomendarLocalmenteFallback(queixa, catalogoExercicios);
@@ -119,25 +102,20 @@ Retorne APENAS um array JSON válido (sem blocos markdown) no seguinte formato e
                 ? "Paciente"
                 : profissao.Trim();
 
-            var apiKey = _configuration["Gemini:ApiKey"]
-                      ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY");
-            var model = _configuration["Gemini:Model"] ?? "gemini-2.5-flash";
-
-            if (!string.IsNullOrWhiteSpace(apiKey))
+            try
             {
-                try
+                var catalogoResumo = catalogoExercicios.Select(e => new
                 {
-                    var catalogoResumo = catalogoExercicios.Select(e => new
-                    {
-                        e.Id,
-                        e.Titulo,
-                        e.RegiaoCorpo,
-                        e.Objetivo,
-                        e.DescricaoPassoAPasso
-                    });
+                    e.Id,
+                    e.Titulo,
+                    e.RegiaoCorpo,
+                    e.Objetivo,
+                    e.DescricaoPassoAPasso
+                });
 
-                    var prompt = $@"Você é um fisioterapeuta especialista em saúde ocupacional e ergonomia.
-Analise a profissão informada pelo usuário ao criar sua conta e selecione de 3 a 5 exercícios do catálogo abaixo para compor sua playlist inicial preventiva (""Playlist para {profissaoLimpa}"").
+                var systemPrompt = "Você é um fisioterapeuta especialista em saúde ocupacional e ergonomia. Responda sempre em português do Brasil e apenas em JSON válido.";
+
+                var userPrompt = $@"Analise a profissão informada pelo usuário ao criar sua conta e selecione de 3 a 5 exercícios do catálogo abaixo para compor sua playlist inicial preventiva (""Playlist para {profissaoLimpa}"").
 Priorize as regiões corporais mais exigidas e os riscos ergonômicos típicos dessa profissão.
 
 Profissão do usuário: ""{profissaoLimpa}""
@@ -145,46 +123,28 @@ Profissão do usuário: ""{profissaoLimpa}""
 Catálogo de exercícios disponíveis (JSON):
 {JsonSerializer.Serialize(catalogoResumo)}
 
-Retorne APENAS um array JSON válido (sem blocos markdown) no seguinte formato exato:
-[
-  {{
-    ""exercicioId"": 1,
-    ""motivoRecomendacao"": ""Explicação curta e direta (1 frase) do porquê este exercício foi incluído na playlist para {profissaoLimpa}.""
-  }}
-]";
+Retorne APENAS um objeto JSON válido (sem blocos markdown) no seguinte formato exato:
+{{
+  ""recomendacoes"": [
+    {{
+      ""exercicioId"": 1,
+      ""motivoRecomendacao"": ""Explicação curta e direta (1 frase) do porquê este exercício foi incluído na playlist para {profissaoLimpa}.""
+    }}
+  ]
+}}";
 
-                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(7));
-                    var responseText = await CallGeminiJsonAsync(apiKey, model, prompt, cts.Token);
-                    if (!string.IsNullOrWhiteSpace(responseText))
-                    {
-                        var cleanedJson = CleanJsonBlock(responseText);
-                        var recomendacoes = JsonSerializer.Deserialize<List<RecomendacaoIaResult>>(cleanedJson, JsonOptions);
+                using var cts = CriarTimeoutCancellation(30);
+                var responseText = await ConsultarOllamaJsonAsync(systemPrompt, userPrompt, cts.Token);
+                var recomendacoes = ParseRecomendacoesJson(responseText, catalogoExercicios, maxItems: 5);
 
-                        if (recomendacoes != null && recomendacoes.Count > 0)
-                        {
-                            var validIds = catalogoExercicios.Select(e => e.Id).ToHashSet();
-                            var filtradas = recomendacoes
-                                .Where(r => validIds.Contains(r.ExercicioId))
-                                .GroupBy(r => r.ExercicioId)
-                                .Select(g => g.First())
-                                .Take(5)
-                                .ToList();
-
-                            if (filtradas.Count > 0)
-                            {
-                                return filtradas;
-                            }
-                        }
-                    }
-                }
-                catch (Exception ex)
+                if (recomendacoes.Count > 0)
                 {
-                    _logger.LogWarning(ex, "Falha ao consultar API do Gemini para playlist inicial da profissão '{Profissao}'. Utilizando motor ocupacional local como fallback.", profissaoLimpa);
+                    return recomendacoes;
                 }
             }
-            else
+            catch (Exception ex)
             {
-                _logger.LogInformation("Chave Gemini:ApiKey não configurada. Gerando playlist inicial ocupacional localmente para '{Profissao}'.", profissaoLimpa);
+                _logger.LogWarning(ex, "Falha ao consultar Ollama local para playlist inicial da profissão '{Profissao}'. Utilizando motor ocupacional local como fallback.", profissaoLimpa);
             }
 
             return RecomendarLocalmentePorProfissaoFallback(profissaoLimpa, catalogoExercicios);
@@ -202,24 +162,19 @@ Retorne APENAS um array JSON válido (sem blocos markdown) no seguinte formato e
             var categoriaBase = InferirCategoriaPorProfissao(profissaoLimpa, categoriaPreferida);
             var imagemCategoria = CategoriasErgonomia.ObterImagemPorCategoria(categoriaBase);
 
-            var apiKey = _configuration["Gemini:ApiKey"]
-                      ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY");
-            var model = _configuration["Gemini:Model"] ?? "gemini-2.5-flash";
-
-            if (!string.IsNullOrWhiteSpace(apiKey))
+            try
             {
-                try
-                {
-                    var listaEvitar = titulosExistentes.Count > 0
-                        ? string.Join(", ", titulosExistentes.Select(t => $"\"{t}\""))
-                        : "Nenhuma";
+                var listaEvitar = titulosExistentes.Count > 0
+                    ? string.Join(", ", titulosExistentes.Select(t => $"\"{t}\""))
+                    : "Nenhuma";
 
-                    var instrucaoCategoria = CategoriasErgonomia.TryNormalizar(categoriaPreferida, out _)
-                        ? $@"A dica DEVE pertencer obrigatoriamente à categoria ""{categoriaBase}""."
-                        : $@"Classifique a profissão ""{profissaoLimpa}"" em uma das duas categorias existentes no sistema: ""{CategoriasErgonomia.Escritorio}"" (trabalho sentado, computador, administrativo, estudos) ou ""{CategoriasErgonomia.TrabalhoPesado}"" (esforço físico, levantamento de cargas, construção, estoque, indústria, manutenção, trabalho braçal ou em pé constante). Sugestão inicial: ""{categoriaBase}"".";
+                var instrucaoCategoria = CategoriasErgonomia.TryNormalizar(categoriaPreferida, out _)
+                    ? $@"A dica DEVE pertencer obrigatoriamente à categoria ""{categoriaBase}""."
+                    : $@"Classifique a profissão ""{profissaoLimpa}"" em uma das duas categorias existentes no sistema: ""{CategoriasErgonomia.Escritorio}"" (trabalho sentado, computador, administrativo, estudos) ou ""{CategoriasErgonomia.TrabalhoPesado}"" (esforço físico, levantamento de cargas, construção, estoque, indústria, manutenção, trabalho braçal ou em pé constante). Sugestão inicial: ""{categoriaBase}"".";
 
-                    var prompt = $@"Você é um fisioterapeuta especialista em saúde ocupacional e ergonomia.
-Crie uma nova dica diária de ergonomia altamente prática e personalizada para um usuário cuja profissão é: ""{profissaoLimpa}"".
+                var systemPrompt = "Você é um fisioterapeuta especialista em saúde ocupacional e ergonomia. Responda sempre em português do Brasil e apenas em JSON válido.";
+
+                var userPrompt = $@"Crie uma nova dica diária de ergonomia altamente prática e personalizada para um usuário cuja profissão é: ""{profissaoLimpa}"".
 {instrucaoCategoria}
 
 Dicas já cadastradas (NÃO repita estes temas/títulos): {listaEvitar}
@@ -236,36 +191,117 @@ Retorne APENAS um objeto JSON válido (sem blocos markdown) no seguinte formato 
   ""conteudo"": ""Parágrafo introdutório...\n\nOrientações práticas:\n1. Primeira orientação.\n2. Segunda orientação.\n3. Terceira orientação.""
 }}";
 
-                    var responseText = await CallGeminiJsonAsync(apiKey, model, prompt);
-                    if (!string.IsNullOrWhiteSpace(responseText))
-                    {
-                        var cleanedJson = CleanJsonBlock(responseText);
-                        var dicaGerada = JsonSerializer.Deserialize<CriarDicaErgonomiaDto>(cleanedJson, JsonOptions);
-                        if (dicaGerada != null &&
-                            !string.IsNullOrWhiteSpace(dicaGerada.Titulo) &&
-                            !string.IsNullOrWhiteSpace(dicaGerada.Conteudo))
-                        {
-                            var categoriaFinal = CategoriasErgonomia.TryNormalizar(categoriaPreferida, out var forcarCat)
-                                ? forcarCat
-                                : (CategoriasErgonomia.TryNormalizar(dicaGerada.Categoria, out var catIa) ? catIa : categoriaBase);
+                using var cts = CriarTimeoutCancellation(60);
+                var responseText = await ConsultarOllamaJsonAsync(systemPrompt, userPrompt, cts.Token);
 
-                            dicaGerada.Categoria = categoriaFinal;
-                            dicaGerada.ImagemIlustracaoUrl = CategoriasErgonomia.ObterImagemPorCategoria(categoriaFinal);
-                            return dicaGerada;
-                        }
+                if (!string.IsNullOrWhiteSpace(responseText))
+                {
+                    var cleanedJson = CleanJsonBlock(responseText);
+                    var dicaGerada = JsonSerializer.Deserialize<CriarDicaErgonomiaDto>(cleanedJson, JsonOptions);
+                    if (dicaGerada != null &&
+                        !string.IsNullOrWhiteSpace(dicaGerada.Titulo) &&
+                        !string.IsNullOrWhiteSpace(dicaGerada.Conteudo))
+                    {
+                        var categoriaFinal = CategoriasErgonomia.TryNormalizar(categoriaPreferida, out var forcarCat)
+                            ? forcarCat
+                            : (CategoriasErgonomia.TryNormalizar(dicaGerada.Categoria, out var catIa) ? catIa : categoriaBase);
+
+                        dicaGerada.Categoria = categoriaFinal;
+                        dicaGerada.ImagemIlustracaoUrl = CategoriasErgonomia.ObterImagemPorCategoria(categoriaFinal);
+                        return dicaGerada;
                     }
                 }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Falha ao consultar API do Gemini para gerar dica de ergonomia. Utilizando gerador local por profissão.");
-                }
             }
-            else
+            catch (Exception ex)
             {
-                _logger.LogInformation("Chave Gemini:ApiKey não configurada. Gerando dica de ergonomia personalizada localmente para a profissão '{Profissao}' ({Categoria}).", profissaoLimpa, categoriaBase);
+                _logger.LogWarning(ex, "Falha ao consultar Ollama local para gerar dica de ergonomia. Utilizando gerador local por profissão.");
             }
 
             return GerarDicaLocalPorProfissaoFallback(profissaoLimpa, categoriaBase, titulosExistentes, imagemCategoria);
+        }
+
+        private async Task<string?> ConsultarOllamaJsonAsync(
+            string systemPrompt,
+            string userPrompt,
+            CancellationToken cancellationToken)
+        {
+            var messages = new List<ChatMessage>
+            {
+                new(ChatRole.System, systemPrompt),
+                new(ChatRole.User, userPrompt)
+            };
+
+            var options = new ChatOptions
+            {
+                Temperature = 0.2f,
+                ResponseFormat = ChatResponseFormat.Json
+            };
+
+            var response = await _chatClient.GetResponseAsync(messages, options, cancellationToken);
+            return response.Text;
+        }
+
+        private CancellationTokenSource CriarTimeoutCancellation(int defaultSeconds)
+        {
+            var configuredSeconds = _configuration.GetValue<int?>("Ollama:TimeoutSeconds");
+            var seconds = configuredSeconds.HasValue && configuredSeconds.Value > 0
+                ? configuredSeconds.Value
+                : defaultSeconds;
+
+            return new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
+        }
+
+        private static List<RecomendacaoIaResult> ParseRecomendacoesJson(
+            string? responseText,
+            List<ExercicioDto> catalogoExercicios,
+            int maxItems)
+        {
+            if (string.IsNullOrWhiteSpace(responseText))
+            {
+                return new List<RecomendacaoIaResult>();
+            }
+
+            var cleanedJson = CleanJsonBlock(responseText);
+            List<RecomendacaoIaResult>? recomendacoes = null;
+
+            using var doc = JsonDocument.Parse(cleanedJson);
+            if (doc.RootElement.ValueKind == JsonValueKind.Array)
+            {
+                recomendacoes = JsonSerializer.Deserialize<List<RecomendacaoIaResult>>(cleanedJson, JsonOptions);
+            }
+            else if (doc.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                if (doc.RootElement.TryGetProperty("recomendacoes", out var recProp) &&
+                    recProp.ValueKind == JsonValueKind.Array)
+                {
+                    recomendacoes = JsonSerializer.Deserialize<List<RecomendacaoIaResult>>(recProp.GetRawText(), JsonOptions);
+                }
+                else
+                {
+                    // Fallback caso o modelo retorne outra chave de array no objeto JSON
+                    foreach (var prop in doc.RootElement.EnumerateObject())
+                    {
+                        if (prop.Value.ValueKind == JsonValueKind.Array)
+                        {
+                            recomendacoes = JsonSerializer.Deserialize<List<RecomendacaoIaResult>>(prop.Value.GetRawText(), JsonOptions);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (recomendacoes == null || recomendacoes.Count == 0)
+            {
+                return new List<RecomendacaoIaResult>();
+            }
+
+            var validIds = catalogoExercicios.Select(e => e.Id).ToHashSet();
+            return recomendacoes
+                .Where(r => validIds.Contains(r.ExercicioId))
+                .GroupBy(r => r.ExercicioId)
+                .Select(g => g.First())
+                .Take(maxItems)
+                .ToList();
         }
 
         private static string InferirCategoriaPorProfissao(string profissao, string? categoriaPreferida)
@@ -374,56 +410,6 @@ Retorne APENAS um objeto JSON válido (sem blocos markdown) no seguinte formato 
                 };
         }
 
-        private async Task<string?> CallGeminiJsonAsync(string apiKey, string model, string prompt, CancellationToken cancellationToken = default)
-        {
-            var url = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={apiKey}";
-
-            var payload = new
-            {
-                contents = new[]
-                {
-                    new
-                    {
-                        parts = new[]
-                        {
-                            new { text = prompt }
-                        }
-                    }
-                },
-                generationConfig = new
-                {
-                    temperature = 0.2,
-                    responseMimeType = "application/json"
-                }
-            };
-
-            var content = new StringContent(
-                JsonSerializer.Serialize(payload),
-                Encoding.UTF8,
-                "application/json");
-
-            using var response = await _httpClient.PostAsync(url, content, cancellationToken);
-            response.EnsureSuccessStatusCode();
-
-            var responseJson = await response.Content.ReadAsStringAsync(cancellationToken);
-            using var doc = JsonDocument.Parse(responseJson);
-
-            if (doc.RootElement.TryGetProperty("candidates", out var candidates) &&
-                candidates.GetArrayLength() > 0)
-            {
-                var firstCandidate = candidates[0];
-                if (firstCandidate.TryGetProperty("content", out var contentElem) &&
-                    contentElem.TryGetProperty("parts", out var parts) &&
-                    parts.GetArrayLength() > 0 &&
-                    parts[0].TryGetProperty("text", out var textElem))
-                {
-                    return textElem.GetString();
-                }
-            }
-
-            return null;
-        }
-
         private static string CleanJsonBlock(string raw)
         {
             var trimmed = raw.Trim();
@@ -443,7 +429,7 @@ Retorne APENAS um objeto JSON válido (sem blocos markdown) no seguinte formato 
         }
 
         /// <summary>
-        /// Fallback semântico local caso a chave da API externa não esteja configurada ou esteja sem conexão.
+        /// Fallback semântico local caso o serviço Ollama local esteja indisponível.
         /// Mapeia sinônimos clínicos/cotidianos para as regiões e objetivos do catálogo.
         /// </summary>
         private static List<RecomendacaoIaResult> RecomendarLocalmenteFallback(
@@ -500,7 +486,6 @@ Retorne APENAS um objeto JSON válido (sem blocos markdown) no seguinte formato 
                 var descNorm = RemoveDiacritics(ex.DescricaoPassoAPasso.ToLowerInvariant());
                 var objNorm = RemoveDiacritics(ex.Objetivo.ToLowerInvariant());
 
-                // 1. Verifica sinônimos da região do corpo
                 if (mapaSinonimosRegiao.TryGetValue(ex.RegiaoCorpo, out var termosRegiao))
                 {
                     foreach (var termo in termosRegiao)
@@ -512,7 +497,6 @@ Retorne APENAS um objeto JSON válido (sem blocos markdown) no seguinte formato 
                     }
                 }
 
-                // 2. Verifica correspondência direta de palavras no título e descrição
                 var palavrasQueixa = normalizedQueixa
                     .Split(new[] { ' ', ',', '.', ';', '-', '/', '?', '!' }, StringSplitOptions.RemoveEmptyEntries)
                     .Where(p => p.Length >= 3);
@@ -524,7 +508,6 @@ Retorne APENAS um objeto JSON válido (sem blocos markdown) no seguinte formato 
                     if (regiaoNorm.Contains(palavra)) score += 5;
                 }
 
-                // 3. Ajusta peso por objetivo (força vs alongamento)
                 if (buscaForca && objNorm.Contains("forca")) score += 3;
                 if (buscaAlongamento && objNorm.Contains("alongamento")) score += 2;
 
@@ -535,7 +518,6 @@ Retorne APENAS um objeto JSON válido (sem blocos markdown) no seguinte formato 
                 }
             }
 
-            // Se nenhuma palavra-chave específica bateu, retorna os principais exercícios de alongamento geral (pescoço, coluna e braços)
             if (pontuacoes.Count == 0)
             {
                 return catalogo
@@ -566,7 +548,6 @@ Retorne APENAS um objeto JSON válido (sem blocos markdown) no seguinte formato 
             var categoriaOcupacional = InferirCategoriaPorProfissao(profissao, null);
             var norm = RemoveDiacritics(profissao.ToLowerInvariant());
 
-            // Constrói uma queixa ocupacional sintética para aproveitar o motor semântico e complementar por regiões prioritárias
             string perfilSintetico;
             string[] regioesPrioritarias;
 
@@ -587,7 +568,6 @@ Retorne APENAS um objeto JSON válido (sem blocos markdown) no seguinte formato 
             }
             else
             {
-                // Escritório, TI, administrativo, design, estudantes, etc.
                 perfilSintetico = "sentado computador monitor teclado mouse digitar punho pescoco cervical coluna lombar";
                 regioesPrioritarias = new[] { "Pescoço", "Braços", "Coluna", "Pernas" };
             }
@@ -595,7 +575,6 @@ Retorne APENAS um objeto JSON válido (sem blocos markdown) no seguinte formato 
             var selecionados = new List<RecomendacaoIaResult>();
             var usados = new HashSet<int>();
 
-            // Garante cobertura equilibrada das regiões prioritárias da profissão
             foreach (var regiao in regioesPrioritarias)
             {
                 var candidato = catalogo.FirstOrDefault(e =>
