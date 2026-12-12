@@ -24,6 +24,8 @@ namespace Fisio_Solutions_API.DTOs
         [Required(ErrorMessage = "A confirmação de senha é obrigatória.")]
         [Compare("Password", ErrorMessage = "As senhas não coincidem.")]
         public string ConfirmPassword { get; set; } = string.Empty;
+
+        public string Role { get; set; } = "cliente";
     }
 
     public class LoginRequest

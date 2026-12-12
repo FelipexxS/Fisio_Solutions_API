@@ -121,4 +121,12 @@ D:\Estudos-Projetos\TCC\Fisio_Solutions_API\Fisio_Solutions_API\obj\verify_build
 D:\Estudos-Projetos\TCC\Fisio_Solutions_API\Fisio_Solutions_API\obj\verify_build\runtimes\win-arm64\native\e_sqlite3.dll
 D:\Estudos-Projetos\TCC\Fisio_Solutions_API\Fisio_Solutions_API\obj\verify_build\runtimes\win-x64\native\e_sqlite3.dll
 D:\Estudos-Projetos\TCC\Fisio_Solutions_API\Fisio_Solutions_API\obj\verify_build\runtimes\win-x86\native\e_sqlite3.dll
+C:\Users\felip\.gemini\antigravity\brain\5ac8e2c7-0a1f-446f-968b-88fa07a709af\scratch\verify_build\appsettings.Development.json
+C:\Users\felip\.gemini\antigravity\brain\5ac8e2c7-0a1f-446f-968b-88fa07a709af\scratch\verify_build\appsettings.json
+C:\Users\felip\.gemini\antigravity\brain\5ac8e2c7-0a1f-446f-968b-88fa07a709af\scratch\verify_build\Fisio_Solutions_API.staticwebassets.endpoints.json
+C:\Users\felip\.gemini\antigravity\brain\5ac8e2c7-0a1f-446f-968b-88fa07a709af\scratch\verify_build\Fisio_Solutions_API.exe
+C:\Users\felip\.gemini\antigravity\brain\5ac8e2c7-0a1f-446f-968b-88fa07a709af\scratch\verify_build\Fisio_Solutions_API.deps.json
+C:\Users\felip\.gemini\antigravity\brain\5ac8e2c7-0a1f-446f-968b-88fa07a709af\scratch\verify_build\Fisio_Solutions_API.runtimeconfig.json
+C:\Users\felip\.gemini\antigravity\brain\5ac8e2c7-0a1f-446f-968b-88fa07a709af\scratch\verify_build\Fisio_Solutions_API.dll
+C:\Users\felip\.gemini\antigravity\brain\5ac8e2c7-0a1f-446f-968b-88fa07a709af\scratch\verify_build\Fisio_Solutions_API.pdb
 D:\Estudos-Projetos\TCC\Fisio_Solutions_API\Fisio_Solutions_API\obj\Debug\net10.0\staticwebassets.upToDateCheck.txt

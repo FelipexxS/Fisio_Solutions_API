@@ -38,7 +38,7 @@ namespace Fisio_Solutions_API.Controllers
 
         /// <summary>
         /// US02: Registro de Conta de Usuário (Autenticação)
-        /// Cria usuário com papel padrão 'cliente' e gera automaticamente a playlist inicial
+        /// Cria usuário com o papel informado ('cliente' por padrão) e gera automaticamente a playlist inicial
         /// "Playlist para [Profissão do usuário]" com auxílio da API de IA.
         /// </summary>
         [HttpPost("register")]
@@ -69,7 +69,7 @@ namespace Fisio_Solutions_API.Controllers
                 BirthDate = request.BirthDate.Trim(),
                 Email = normalizedEmail,
                 Profession = request.Profession.Trim(),
-                Role = UserRoles.Cliente,
+                Role = UserRoles.NormalizeOrDefault(request.Role),
                 PasswordHash = hash,
                 PasswordSalt = salt,
                 CreatedAt = DateTime.UtcNow

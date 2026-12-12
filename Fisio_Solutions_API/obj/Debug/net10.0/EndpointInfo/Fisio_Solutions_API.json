@@ -1690,6 +1690,9 @@
           },
           "confirmPassword": {
             "type": "string"
+          },
+          "role": {
+            "type": "string"
           }
         }
       }
