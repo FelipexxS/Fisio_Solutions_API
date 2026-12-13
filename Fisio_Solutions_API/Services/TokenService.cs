@@ -28,11 +28,15 @@ namespace Fisio_Solutions_API.Services
 
             var expiration = DateTime.UtcNow.AddHours(expirationHours);
 
+            var role = UserRoles.NormalizeOrDefault(user.Role);
+
             var claims = new List<Claim>
             {
                 new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
                 new Claim(JwtRegisteredClaimNames.Email, user.Email),
                 new Claim(JwtRegisteredClaimNames.Name, user.FullName),
+                new Claim(ClaimTypes.Role, role),
+                new Claim("role", role),
                 new Claim("profession", user.Profession),
                 new Claim("birthDate", user.BirthDate),
                 new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
